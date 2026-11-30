@@ -1,4 +1,4 @@
-[![Spawn - GameSpice addon](docs/banner.png)](https://moddingcommunity.com/a/54-gs-spawn)
+[![Spawn - GameSpice addon](https://raw.githubusercontent.com/gamespice-platform/spawn/main/docs/banner.png)](https://moddingcommunity.com/a/54-gs-spawn)
 
 Decides where players, NPCs and props enter the world, and why that place rather than another. It answers the question and emits a signal; your game does the moving.
 
