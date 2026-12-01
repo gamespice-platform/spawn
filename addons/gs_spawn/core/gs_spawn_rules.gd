@@ -107,8 +107,8 @@ var mode: int = 0
 ## `scatter`: with spawn protection on, how far [member scatter_seen_factor] moves toward 1 (a protected spawner is safe in sight). 0 off.
 @export_range(0.0, 1.0, 0.01) var scatter_protection_relief: float = 0.0
 
-## Whether the game's generate_fn adds sites: `off`, `when_few` (fewer sites than [member generate_count]) or `always`.
-@export_enum("off", "when_few", "always") var generate: String = "off"
+## Whether the game's generate_fn adds sites: `off`, `when_few` (fewer sites than [member generate_count]), `always`, or `top_up` (as many as bring the map to [member generate_count] in all; none when it has that many).
+@export_enum("off", "when_few", "always", "top_up") var generate: String = "off"
 
 ## Sites generate_fn is asked for, and the count below which `when_few` generates.
 @export_range(1, 10000, 1) var generate_count: int = 24

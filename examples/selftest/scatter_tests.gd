@@ -271,6 +271,139 @@ func _test_floor_sampler() -> void:
 	_check(far >= 85, "scatter uses the generated candidates, not only the lone map site (%d of 100)" % far)
 
 
+## Nearest hit of a segment against boxes, with the face normal: a stand-in for a game's trace.
+func _box_ray(boxes: Array[AABB], from: Vector3, to: Vector3) -> Dictionary:
+	var best := INF
+	var normal := Vector3.UP
+	var span := to - from
+
+	for b in boxes:
+		var t0 := 0.0
+		var t1 := 1.0
+		var n := Vector3.ZERO
+		var ok := true
+
+		for axis in 3:
+			var lo: float = b.position[axis]
+			var hi: float = b.position[axis] + b.size[axis]
+			var f: float = from[axis]
+			var d: float = span[axis]
+
+			if absf(d) < 0.000001:
+				if f < lo or f > hi:
+					ok = false
+					break
+
+				continue
+
+			var ta := (lo - f) / d
+			var tb := (hi - f) / d
+			var face := -1.0
+
+			if ta > tb:
+				var tmp := ta
+				ta = tb
+				tb = tmp
+				face = 1.0
+
+			if ta > t0:
+				t0 = ta
+				n = Vector3.ZERO
+				n[axis] = face
+
+			t1 = minf(t1, tb)
+
+			if t0 > t1:
+				ok = false
+				break
+
+		if ok and n != Vector3.ZERO and t0 < best:
+			best = t0
+			normal = n
+
+	if best == INF:
+		return {}
+
+	return {"position": from + span * best, "normal": normal}
+
+
+func _test_walkable_floor() -> void:
+	_section("Walkable floor: top-up sites on floor the players can reach")
+	var boxes: Array[AABB] = [
+		AABB(Vector3(-40.0, -1.0, -40.0), Vector3(80.0, 1.0, 80.0)),
+		AABB(Vector3(-40.0, 0.0, -41.0), Vector3(80.0, 6.0, 1.0)),
+		AABB(Vector3(-40.0, 0.0, 40.0), Vector3(80.0, 6.0, 1.0)),
+		AABB(Vector3(-41.0, 0.0, -40.0), Vector3(1.0, 6.0, 80.0)),
+		AABB(Vector3(40.0, 0.0, -40.0), Vector3(1.0, 6.0, 80.0)),
+		AABB(Vector3(10.0, 0.0, 10.0), Vector3(6.0, 6.0, 1.0)),
+		AABB(Vector3(-30.0, 3.0, -30.0), Vector3(14.0, 0.5, 14.0)),
+	]
+	var ray := func(from: Vector3, to: Vector3) -> Dictionary: return _box_ray(boxes, from, to)
+	var bounds := AABB(Vector3(-40.0, -1.0, -40.0), Vector3(80.0, 12.0, 80.0))
+	var gen := GSSpawnWalkableFloor.new()
+	var seeds: Array[Vector3] = [Vector3(-35.0, 0.0, 35.0)]
+	var made := gen.sample(bounds, 30, seeds, ray)
+	_check(made.size() == 30, "asks for 30 and gets 30 (%d)" % made.size())
+	var walls_ok := true
+	var under_roof := 0
+	var east := 0
+	var ids := {}
+	var faces_open := true
+
+	for s in made:
+		ids[s.id] = true
+		east += 1 if s.position.x > 0.0 else 0
+		under_roof += 1 if s.position.x < -16.0 and s.position.x > -30.0 and s.position.z < -16.0 and s.position.z > -30.0 and s.position.y > 1.0 else 0
+
+		for dir in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]:
+			if not _box_ray(boxes, s.position + Vector3(0.0, 0.9, 0.0), s.position + Vector3(0.0, 0.9, 0.0) + (dir as Vector3) * 0.9).is_empty():
+				walls_ok = false
+
+		var fwd := Vector3(-sin(s.yaw), 0.0, -cos(s.yaw))
+		var eye := s.position + Vector3(0.0, 1.6, 0.0)
+		var h := _box_ray(boxes, eye, eye + fwd * 4.0)
+		faces_open = faces_open and h.is_empty()
+
+	_check(ids.size() == made.size() and made[0].source == &"generated", "ids are unique and marked generated")
+	_check(walls_ok, "no site within a metre of a wall")
+	_check(faces_open, "every site faces at least four metres of open space")
+	_check(under_roof == 0, "nothing lands on the raised slab no ramp leads to")
+	_check(east >= 10, "the spread reaches away from the one existing site (%d east)" % east)
+	_check(gen.sample(bounds, 5, seeds, Callable()).is_empty(), "no ray function yields nothing, not an error")
+	var hazard := GSSpawnWalkableFloor.new()
+	hazard.hazard_fn = func(p: Vector3) -> bool: return p.x > 0.0
+	var safe := hazard.sample(bounds, 20, seeds, ray)
+	var in_hazard := 0
+
+	for s in safe:
+		in_hazard += 1 if s.position.x > 0.0 else 0
+
+	_check(not safe.is_empty() and in_hazard == 0, "a hazard keeps sites out of its volume (%d of %d)" % [in_hazard, safe.size()])
+
+	var rules := GSSpawnRules.deathmatch()
+	rules.generate = "top_up"
+	rules.generate_count = 40
+	var d := _director(rules)
+
+	for i in 8:
+		d.add_site(GSSpawnSite.point(StringName("m%d" % i), Vector3(-35.0 + i, 0.0, 35.0)))
+
+	d.generate_fn = func(count: int, clearance: float, _map: String) -> Array:
+		var w := GSSpawnWalkableFloor.new()
+		w.clearance = clearance
+		var at: Array[Vector3] = []
+
+		for s in d.sites():
+			at.append(s.position)
+
+		return w.sample(bounds, count, at, ray)
+
+	var added := d.ensure_generated("m2")
+	_check(added == 32 and d.sites().size() == 40, "top_up asks only for the sites the map lacks (%d added)" % added)
+	rules.generate_count = 6
+	_check(d.ensure_generated("m2") == 0 and d.sites().size() == 8, "a map that already has enough gets none and loses its old generated ones")
+
+
 func _test_overrides() -> void:
 	_section("Overrides: authored spawn points per map")
 	var sites: Array[GSSpawnSite] = [

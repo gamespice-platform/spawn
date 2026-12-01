@@ -378,15 +378,23 @@ func ensure_generated(map_id: String, map_version: int = 0) -> int:
 	if rules.generate == "when_few" and map_sites >= rules.generate_count:
 		return 0
 
+	var ask := rules.generate_count
+
+	if rules.generate == "top_up":
+		ask = rules.generate_count - map_sites
+
+		if ask <= 0:
+			return 0
+
 	# A map change invalidates group anchors; the key carries what the generator was asked for.
 	if map_id != _generated_map:
 		_generated_map = map_id
 		reset_groups()
 
-	var key := "%s@%d@%d@%s" % [map_id, map_version, rules.generate_count, str(rules.generate_clearance)]
+	var key := "%s@%d@%d@%d@%s" % [map_id, map_version, ask, map_sites, str(rules.generate_clearance)]
 
 	if not _generated.has(key):
-		var made: Variant = generate_fn.call(rules.generate_count, rules.generate_clearance, map_id)
+		var made: Variant = generate_fn.call(ask, rules.generate_clearance, map_id)
 		var kept: Array[GSSpawnSite] = []
 
 		if made is Array:

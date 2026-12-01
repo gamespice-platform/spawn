@@ -11,7 +11,7 @@ extends "res://examples/selftest/share_tests.gd"
 ## godot --headless --path . res://examples/spawn_selftest.tscn
 ## [/codeblock]
 
-const SECTIONS := 24
+const SECTIONS := 25
 const CHECKS := 353
 
 
@@ -42,6 +42,7 @@ func _run() -> void:
 	_test_scatter()
 	_test_team_filter()
 	_test_floor_sampler()
+	_test_walkable_floor()
 	_test_overrides()
 	_test_point_defs()
 	_test_flag_spawns()
