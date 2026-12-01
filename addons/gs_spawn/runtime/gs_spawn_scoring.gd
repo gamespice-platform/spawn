@@ -6,7 +6,7 @@ extends RefCounted
 ##
 ## Priority is ignored on purpose: a "preferred" start is what put every bot in the default area. Sight is tested on the drawn site only, so the cost is a few rays, not sites times enemies. With probability [member GSSpawnRules.scatter_seen_factor] a pick ignores sight; otherwise a seen site is struck off and the draw repeats, up to [member GSSpawnRules.scatter_draws] sights (0 = until the pool is spent).
 ##
-## Two things are reported, never hidden, in `context["scatter_info"]` (and `context["scatter_all_seen"]`, a plain bool): `all_seen` (every candidate was in an enemy's sight, so the one farthest from enemies was taken) and `relaxed_gap` (the minimum gap was loosened because it vetoed every site). A zero total of the base weights returns null.
+## Two things are reported, never hidden, in `context["scatter_info"]` (and `context["scatter_all_seen"]`, a plain bool): `all_seen` (every candidate was in an enemy's sight, so one was drawn from them weighted by the square of its distance to the nearest enemy: far ones favoured, never the same one every time) and `relaxed_gap` (the minimum gap was loosened because it vetoed every site). A zero total of the base weights returns null.
 static func pick_scatter(
 	rules: GSSpawnRules,
 	recent: Array[Vector3],
@@ -58,9 +58,11 @@ static func pick_scatter(
 
 	# The factor is a chance, rolled once, that this pick ignores sight; a per-draw chance would let a fully seen map through after a few dozen draws.
 	var checks: bool = can_see is Callable and (can_see as Callable).is_valid() and not enemies.is_empty() and rng.randf() >= seen_factor
-	var seen_best: GSSpawnSite = null
-	var seen_best_d := -1.0
+	var seen_w := PackedFloat64Array()
 	var draws := 0
+
+	if checks:
+		seen_w.resize(pool.size())
 
 	while total > 1e-12 and (rules.scatter_draws <= 0 or draws < rules.scatter_draws):
 		var roll := rng.randf() * total
@@ -91,18 +93,36 @@ static func pick_scatter(
 			return drawn
 
 		var d := _nearest_packed(drawn.position, enemy_pts)
-
-		if d > seen_best_d:
-			seen_best_d = d
-			seen_best = drawn
-
+		seen_w[idx] = weights[idx] * (d * d + 0.01)
 		total -= weights[idx]
 		weights[idx] = 0.0
 
-	# Every candidate was in sight (or the sight budget ran out): the seen one farthest from enemies, and say so.
-	info["all_seen"] = seen_best != null
-	context["scatter_all_seen"] = seen_best != null
-	return seen_best
+	# Every candidate was in sight (or the sight budget ran out): a seen one, far from enemies by weight, and say so.
+	var seen_total := 0.0
+
+	for w in seen_w:
+		seen_total += w
+
+	info["all_seen"] = seen_total > 0.0
+	context["scatter_all_seen"] = seen_total > 0.0
+
+	if seen_total <= 0.0:
+		return null
+
+	var pick := rng.randf() * seen_total
+	var last := 0
+
+	for i in seen_w.size():
+		if seen_w[i] <= 0.0:
+			continue
+
+		last = i
+		pick -= seen_w[i]
+
+		if pick <= 0.0:
+			break
+
+	return pool[last]
 
 
 ## Weight ramp by time since the site was last used: 1 after [member GSSpawnRules.scatter_rest_sec], [member GSSpawnRules.scatter_rest_floor] at once. Off without a tick rate or with rest 0.

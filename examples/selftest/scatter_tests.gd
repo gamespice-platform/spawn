@@ -138,12 +138,15 @@ func _test_scatter_sight(rules: GSSpawnRules) -> void:
 	all.can_see_fn = func(_from: Vector3, _to: Vector3) -> bool: return true
 	var far := 0
 	var warned := 0
+	var distinct := {}
 
 	for i in 50:
 		var c2 := all.choose(GSSpawnRequest.make("a%d" % (i % 9), &"", &"", i * 13)).value as GSSpawnChoice
 		warned += 1 if c2.fell_back and c2.reason != "" else 0
 		far += 1 if c2.transform.origin.distance_to(Vector3(5.0, 1.0, 5.0)) > 60.0 else 0
+		distinct[c2.transform.origin] = true
 
+	_check(distinct.size() >= 8, "...and varies it: no single far site takes every spawn (%d distinct of 50)" % distinct.size())
 	_check(warned >= 40, "when every site is seen the choice says so (%d of 50 flagged)" % warned)
 	_check(far >= 40, "...and takes a site far from the enemy (%d of 50 beyond 60 m)" % far)
 
