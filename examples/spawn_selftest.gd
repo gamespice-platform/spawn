@@ -12,7 +12,7 @@ extends "res://examples/selftest/share_tests.gd"
 ## [/codeblock]
 
 const SECTIONS := 21
-const CHECKS := 345
+const CHECKS := 347
 
 
 func _ready() -> void:
@@ -663,6 +663,9 @@ func _test_bubble() -> void:
 	var b2 := GSSpawnBubble3D.new()
 	body.add_child(b2)
 	_check(b2._mat != b._mat and b2._mat.shader == b._mat.shader, "two bubbles share one compiled Shader, each with its own material")
+	_check(b.opacity < 0.5 and is_equal_approx(float(b._mat.get_shader_parameter("opacity")), b.opacity), "the bubble is faint by default, and the shader has that opacity")
+	b.opacity = 1.0
+	_check(is_equal_approx(float(b._mat.get_shader_parameter("opacity")), 1.0), "opacity changes the drawn bubble")
 	body.queue_free()
 
 

@@ -10,16 +10,24 @@ shader_type spatial;
 render_mode blend_mix, unshaded, cull_back, depth_draw_never;
 uniform vec4 tint : source_color = vec4(0.35, 0.75, 1.0, 1.0);
 uniform float pulse = 0.0;
+uniform float opacity = 0.35;
 void fragment() {
 	float f = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 2.0);
 	ALBEDO = tint.rgb;
-	ALPHA = clamp(0.18 + f * 0.6 + 0.08 * sin(pulse), 0.0, 0.85);
+	ALPHA = clamp(0.18 + f * 0.6 + 0.08 * sin(pulse), 0.0, 0.85) * opacity;
 }
 """
 
 ## Metres. Wide enough for a standing capsule of 1.8 m with a margin.
 @export var radius: float = 1.1
 @export var tint: Color = Color(0.35, 0.75, 1.0)
+## How solid the bubble is, 0 (invisible) to 1 (the old look). Low by default: at 64 players a crowd of respawned bots in
+## opaque glass hid the bots and the shots at them. Above 1 is allowed.
+@export var opacity: float = 0.35:
+	set(value):
+		opacity = maxf(value, 0.0)
+		if _mat != null:
+			_mat.set_shader_parameter("opacity", opacity)
 ## Local offset of the bubble's centre from this node's origin (body centre height).
 @export var center_offset: Vector3 = Vector3(0, 0.9, 0)
 
@@ -54,6 +62,7 @@ func _init() -> void:
 	_mat = ShaderMaterial.new()
 	_mat.shader = _shared_shader()
 	_mat.set_shader_parameter("tint", tint)
+	_mat.set_shader_parameter("opacity", opacity)
 	_mesh.material_override = _mat
 	add_child(_mesh)
 
