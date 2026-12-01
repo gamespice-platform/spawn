@@ -11,8 +11,8 @@ extends "res://examples/selftest/share_tests.gd"
 ## godot --headless --path . res://examples/spawn_selftest.tscn
 ## [/codeblock]
 
-const SECTIONS := 21
-const CHECKS := 347
+const SECTIONS := 24
+const CHECKS := 353
 
 
 func _ready() -> void:

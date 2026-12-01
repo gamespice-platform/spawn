@@ -4,7 +4,9 @@ extends RefCounted
 
 ## Random over every site by weight, damped near recent picks and living enemies.
 ##
-## Priority is ignored on purpose: a "preferred" start is what put every bot in the default area. Sight is tested by rejection on the drawn site, so the cost is a few rays, not sites times enemies.
+## Priority is ignored on purpose: a "preferred" start is what put every bot in the default area. Sight is tested on the drawn site only, so the cost is a few rays, not sites times enemies. With probability [member GSSpawnRules.scatter_seen_factor] a pick ignores sight; otherwise a seen site is struck off and the draw repeats, up to [member GSSpawnRules.scatter_draws] sights (0 = until the pool is spent).
+##
+## Two things are reported, never hidden, in `context["scatter_info"]` (and `context["scatter_all_seen"]`, a plain bool): `all_seen` (every candidate was in an enemy's sight, so the one farthest from enemies was taken) and `relaxed_gap` (the minimum gap was loosened because it vetoed every site). A zero total of the base weights returns null.
 static func pick_scatter(
 	rules: GSSpawnRules,
 	recent: Array[Vector3],
@@ -13,58 +15,111 @@ static func pick_scatter(
 	rng: RandomNumberGenerator
 ) -> GSSpawnSite:
 	var enemies: Array = context.get("enemies", [])
-	var weights := PackedFloat64Array()
-	var total := 0.0
+	var info := {"all_seen": false, "relaxed_gap": -1.0, "draws": 0}
+	context["scatter_info"] = info
 	# Packed once, not per site: the damping reads both lists for every site in the pool.
 	var enemy_pts := _packed(enemies)
 	var recent_pts := _packed(recent)
+	var tick: int = int(context.get("tick", 0))
+	var tick_rate: int = int(context.get("tick_rate", 0))
+	var weights := PackedFloat64Array()
+	var total := 0.0
+	var gap := rules.scatter_min_gap
 
-	for site in pool:
-		var w := maxf(site.weight, 0.0)
+	# Loosen the gap, never drop enemies: a gap that vetoes every site (a small map, many recent picks) is halved until something is left.
+	while true:
+		weights.clear()
+		total = 0.0
 
-		if w > 0.0:
-			w *= _damping(rules, recent_pts, site.position, enemy_pts)
+		for site in pool:
+			var w := maxf(site.weight, 0.0)
 
-		weights.append(w)
-		total += w
+			if w > 0.0:
+				w *= _damping(rules, recent_pts, site.position, enemy_pts, gap)
+				w *= _rest_factor(rules, site, tick, tick_rate)
 
-	if total <= 0.0:
-		# Every site is taken: draw by weight alone rather than leave somebody unplaced.
-		for i in pool.size():
-			weights[i] = maxf(pool[i].weight, 0.0)
-			total += weights[i]
+			weights.append(w)
+			total += w
+
+		if total > 0.0 or gap <= 0.0:
+			break
+
+		gap = gap * 0.5 if gap > 0.05 else 0.0
+		info["relaxed_gap"] = gap
 
 	if total <= 0.0:
 		return null
 
 	var can_see: Variant = context.get("can_see", null)
-	var checks: bool = can_see is Callable and (can_see as Callable).is_valid() and not enemies.is_empty() and rules.scatter_seen_factor < 1.0
-	var drawn: GSSpawnSite = null
+	var seen_factor := rules.scatter_seen_factor
 
-	for attempt in 8:
+	if rules.protection_sec > 0.0:
+		seen_factor += (1.0 - seen_factor) * rules.scatter_protection_relief
+
+	# The factor is a chance, rolled once, that this pick ignores sight; a per-draw chance would let a fully seen map through after a few dozen draws.
+	var checks: bool = can_see is Callable and (can_see as Callable).is_valid() and not enemies.is_empty() and rng.randf() >= seen_factor
+	var seen_best: GSSpawnSite = null
+	var seen_best_d := -1.0
+	var draws := 0
+
+	while total > 1e-12 and (rules.scatter_draws <= 0 or draws < rules.scatter_draws):
 		var roll := rng.randf() * total
-		var idx := weights.size() - 1
+		var idx := -1
 
 		for i in weights.size():
+			if weights[i] <= 0.0:
+				continue
+
+			idx = i
 			roll -= weights[i]
 
-			if roll <= 0.0 and weights[i] > 0.0:
-				idx = i
+			if roll <= 0.0:
 				break
 
-		drawn = pool[idx]
+		if idx < 0:
+			break
 
-		if not checks or not seen_by_any(drawn.position, enemies, can_see as Callable):
+		var drawn := pool[idx]
+
+		if not checks:
 			return drawn
 
-		if rng.randf() < rules.scatter_seen_factor:
+		draws += 1
+		info["draws"] = draws
+
+		if not seen_by_any(drawn.position, enemies, can_see as Callable):
 			return drawn
 
-	return drawn
+		var d := _nearest_packed(drawn.position, enemy_pts)
+
+		if d > seen_best_d:
+			seen_best_d = d
+			seen_best = drawn
+
+		total -= weights[idx]
+		weights[idx] = 0.0
+
+	# Every candidate was in sight (or the sight budget ran out): the seen one farthest from enemies, and say so.
+	info["all_seen"] = seen_best != null
+	context["scatter_all_seen"] = seen_best != null
+	return seen_best
+
+
+## Weight ramp by time since the site was last used: 1 after [member GSSpawnRules.scatter_rest_sec], [member GSSpawnRules.scatter_rest_floor] at once. Off without a tick rate or with rest 0.
+static func _rest_factor(rules: GSSpawnRules, site: GSSpawnSite, tick: int, tick_rate: int) -> float:
+	if rules.scatter_rest_sec <= 0.0 or tick_rate <= 0:
+		return 1.0
+
+	var idle := float(tick - site.last_used_tick) / float(tick_rate)
+
+	if idle >= rules.scatter_rest_sec:
+		return 1.0
+
+	return rules.scatter_rest_floor + (1.0 - rules.scatter_rest_floor) * maxf(idle, 0.0) / rules.scatter_rest_sec
 
 
 static func scatter_damping(rules: GSSpawnRules, recent: Array[Vector3], at: Vector3, enemies: Array) -> float:
-	return _damping(rules, _packed(recent), at, _packed(enemies))
+	return _damping(rules, _packed(recent), at, _packed(enemies), rules.scatter_min_gap)
 
 
 static func _packed(points: Array) -> PackedVector3Array:
@@ -90,20 +145,20 @@ static func _nearest_packed(at: Vector3, points: PackedVector3Array) -> float:
 	return sqrt(nearest_sq)
 
 
-static func _damping(rules: GSSpawnRules, recent: PackedVector3Array, at: Vector3, enemies: PackedVector3Array) -> float:
+static func _damping(rules: GSSpawnRules, recent: PackedVector3Array, at: Vector3, enemies: PackedVector3Array, gap: float) -> float:
 	var f := 1.0
 	var e_near := -1.0
 	var r_near := -1.0
 
-	if rules.scatter_min_gap > 0.0:
+	if gap > 0.0:
 		e_near = _nearest_packed(at, enemies)
 
-		if e_near < rules.scatter_min_gap:
+		if e_near < gap:
 			return 0.0
 
 		r_near = _nearest_packed(at, recent)
 
-		if r_near < rules.scatter_min_gap:
+		if r_near < gap:
 			return 0.0
 
 	if rules.scatter_radius > 0.0:

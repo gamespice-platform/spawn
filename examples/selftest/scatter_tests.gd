@@ -58,6 +58,7 @@ func _test_scatter() -> void:
 
 	_test_scatter_batches(rules)
 	_test_scatter_enemies(rules)
+	_test_scatter_sight(rules)
 
 
 func _test_scatter_batches(rules: GSSpawnRules) -> void:
@@ -115,6 +116,73 @@ func _test_scatter_enemies(rules: GSSpawnRules) -> void:
 		visible += 1 if o6.x < 50.0 else 0
 
 	_check(visible <= 30, "sites an enemy can see are mostly skipped (%d of 200)" % visible)
+
+
+func _test_scatter_sight(rules: GSSpawnRules) -> void:
+	_section("Scatter: sight is exhausted, not sampled eight times")
+	# Only the three sites at x < 20 on one row are unseen: the old 8-draw rejection missed them most of the time.
+	var seen := 0
+
+	for i in 100:
+		var d := _grid_director(rules)
+		d.enemies_fn = func(_t: StringName, _k: String) -> Array: return [Vector3(95.0, 1.0, 95.0)]
+		d.can_see_fn = func(_from: Vector3, to: Vector3) -> bool: return not (to.x < 20.0 and to.z < 10.0)
+		var o: Vector3 = (d.choose(GSSpawnRequest.make("s", &"", &"", 100 + i * 977)).value as GSSpawnChoice).transform.origin
+		seen += 0 if (o.x < 20.0 and o.z < 10.0) else 1
+
+	# seen_factor 0.05 still lets a few through on purpose; the old 8-draw rejection let most through.
+	_check(seen <= 15, "with 2 of 100 sites unseen, seen picks stay near the 5%% factor (%d of 100)" % seen)
+
+	var all := _grid_director(rules)
+	all.enemies_fn = func(_t: StringName, _k: String) -> Array: return [Vector3(5.0, 1.0, 5.0)]
+	all.can_see_fn = func(_from: Vector3, _to: Vector3) -> bool: return true
+	var far := 0
+	var warned := 0
+
+	for i in 50:
+		var c2 := all.choose(GSSpawnRequest.make("a%d" % (i % 9), &"", &"", i * 13)).value as GSSpawnChoice
+		warned += 1 if c2.fell_back and c2.reason != "" else 0
+		far += 1 if c2.transform.origin.distance_to(Vector3(5.0, 1.0, 5.0)) > 60.0 else 0
+
+	_check(warned >= 40, "when every site is seen the choice says so (%d of 50 flagged)" % warned)
+	_check(far >= 40, "...and takes a site far from the enemy (%d of 50 beyond 60 m)" % far)
+
+	var strict := GSSpawnRules.deathmatch()
+	strict.scatter_seen_factor = 0.0
+	strict.scatter_draws = 1
+	var one := _grid_director(strict)
+	one.enemies_fn = func(_t: StringName, _k: String) -> Array: return [Vector3(95.0, 1.0, 95.0)]
+	one.can_see_fn = func(_from: Vector3, _to: Vector3) -> bool: return true
+	_check((one.choose(GSSpawnRequest.make("x", &"", &"", 1)).value as GSSpawnChoice).fell_back, "scatter_draws = 1 stops after one sight test and flags the choice")
+
+	_section("Scatter: a gap that vetoes everything is loosened, enemies kept")
+	var tight := GSSpawnRules.deathmatch()
+	tight.scatter_min_gap = 5.0
+	var small := _director(tight)
+
+	for i in 3:
+		small.add_site(GSSpawnSite.point(StringName("t%d" % i), Vector3(i * 3.0, 0.0, 0.0)))
+
+	var enemy := Vector3(0.0, 0.0, 0.0)
+	small.enemies_fn = func(_t: StringName, _k: String) -> Array: return [enemy]
+	var res := small.choose(GSSpawnRequest.make("g", &"", &"", 5))
+	_check(res.ok and (res.value as GSSpawnChoice).transform.origin.distance_to(enemy) >= 2.0, "a 5 m gap on a 6 m map still places the player, away from the enemy")
+
+	_section("Scatter: rested sites are preferred")
+	var rr := GSSpawnRules.deathmatch()
+	rr.scatter_recent = 0
+	var repeats := 0
+
+	for i in 100:
+		var rest := _director(rr)
+		rest.tick_rate = 60
+		rest.add_site(GSSpawnSite.point(&"a", Vector3(0.0, 0.0, 0.0)))
+		rest.add_site(GSSpawnSite.point(&"b", Vector3(100.0, 0.0, 0.0)))
+		var first := (rest.choose(GSSpawnRequest.make("r", &"", &"", 1000 + i * 977)).value as GSSpawnChoice).site.id
+		var again := (rest.choose(GSSpawnRequest.make("r2", &"", &"", 1001 + i * 977)).value as GSSpawnChoice).site.id
+		repeats += 1 if first == again else 0
+
+	_check(repeats <= 15, "the site used a tick ago is rarely drawn again (%d of 100; ~50 without the rest ramp)" % repeats)
 
 
 func _test_team_filter() -> void:

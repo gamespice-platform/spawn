@@ -236,34 +236,7 @@ func choose_from(from: Array[GSSpawnSite], request: GSSpawnRequest) -> GSResult:
 	var context := _context(request)
 	var allowed: Array[GSSpawnSite] = []
 	var rejected: Array[GSSpawnSite] = []
-	var why := ""
-
-	for site in from:
-		if not site.admits(request.team, request.player_class):
-			rejected.append(site)
-			if why == "":
-				why = "no site admits team '%s'" % String(request.team)
-			continue
-
-		var vetoed := ""
-
-		if rules.one_per_spawn and not _strict_occupancy.allows(site, context):
-			vetoed = _strict_occupancy.reason()
-
-		for condition in conditions:
-			if vetoed != "":
-				break
-
-			if condition != null and condition.enabled and not condition.allows(site, context):
-				vetoed = condition.reason()
-				break
-
-		if vetoed == "":
-			allowed.append(site)
-		else:
-			rejected.append(site)
-			why = vetoed
-
+	var why := _screen(from, request, context, allowed, rejected)
 	var pool := allowed
 
 	if pool.is_empty():
@@ -276,9 +249,6 @@ func choose_from(from: Array[GSSpawnSite], request: GSSpawnRequest) -> GSResult:
 
 		# Not optional: a round where nobody spawns looks like a crash.
 		pool = rejected
-		GSLog.warn(CHANNEL, "spawning against the rules", {
-			"key": request.key, "why": why, "sites": from.size()
-		})
 
 	_current_group = String(request.extra.get("group", request.team))
 	var rng := _rng(request)
@@ -293,10 +263,53 @@ func choose_from(from: Array[GSSpawnSite], request: GSSpawnRequest) -> GSResult:
 	choice.tick = request.tick
 	choice.fell_back = allowed.is_empty()
 	choice.reason = why if choice.fell_back else ""
+
+	if context.has("scatter_all_seen") and context["scatter_all_seen"]:
+		choice.fell_back = true
+		why = "every candidate site is in an enemy's sight"
+		choice.reason = why
+
+	if choice.fell_back:
+		GSLog.warn(CHANNEL, "spawning against the rules", {"key": request.key, "why": why, "sites": from.size()})
+
 	choice.considered = from.size()
 	choice.allowed = allowed.size()
 	_commit_choice(choice, request, why)
 	return GSResult.success(choice)
+
+
+## Sorts the sites into [param allowed] and [param rejected]; returns the last reason for a rejection.
+func _screen(from: Array[GSSpawnSite], request: GSSpawnRequest, context: Variant, allowed: Array[GSSpawnSite], rejected: Array[GSSpawnSite]) -> String:
+	var why := ""
+
+	for site in from:
+		if not site.admits(request.team, request.player_class):
+			rejected.append(site)
+			if why == "":
+				why = "no site admits the requested team"
+			continue
+
+		var vetoed := _veto_reason(site, context)
+
+		if vetoed == "":
+			allowed.append(site)
+		else:
+			rejected.append(site)
+			why = vetoed
+
+	return why
+
+
+## Why the strict occupancy rule or a condition vetoes a site; empty when none does.
+func _veto_reason(site: GSSpawnSite, context: Variant) -> String:
+	if rules.one_per_spawn and not _strict_occupancy.allows(site, context):
+		return _strict_occupancy.reason()
+
+	for condition in conditions:
+		if condition != null and condition.enabled and not condition.allows(site, context):
+			return condition.reason()
+
+	return ""
 
 
 func _commit_choice(choice: GSSpawnChoice, request: GSSpawnRequest, why: String) -> void:
@@ -534,6 +547,7 @@ func _context(request: GSSpawnRequest) -> Dictionary:
 		"team": request.team,
 		"class": request.player_class,
 		"tick": request.tick,
+		"tick_rate": tick_rate,
 		"enemies": enemies,
 		"friends": friends,
 		"can_see": can_see_fn,

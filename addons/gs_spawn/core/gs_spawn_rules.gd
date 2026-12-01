@@ -95,6 +95,18 @@ var mode: int = 0
 ## `scatter`: the weight factor for a site an enemy can see (1 ignores sight).
 @export_range(0.0, 1.0, 0.01) var scatter_seen_factor: float = 0.05
 
+## `scatter`: most sight tests per pick; each seen site is struck off and another drawn. 0 tests until every site is spent. When all are seen the one farthest from enemies is taken and the choice is flagged.
+@export_range(0, 1000, 1) var scatter_draws: int = 0
+
+## `scatter`: seconds a used site rests; a site used just now has [member scatter_rest_floor] of its weight, ramping to full. 0 off.
+@export_range(0.0, 600.0, 0.5) var scatter_rest_sec: float = 8.0
+
+## `scatter`: the weight a site keeps the moment it is used (see [member scatter_rest_sec]).
+@export_range(0.0, 1.0, 0.01) var scatter_rest_floor: float = 0.05
+
+## `scatter`: with spawn protection on, how far [member scatter_seen_factor] moves toward 1 (a protected spawner is safe in sight). 0 off.
+@export_range(0.0, 1.0, 0.01) var scatter_protection_relief: float = 0.0
+
 ## Whether the game's generate_fn adds sites: `off`, `when_few` (fewer sites than [member generate_count]) or `always`.
 @export_enum("off", "when_few", "always") var generate: String = "off"
 
