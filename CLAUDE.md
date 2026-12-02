@@ -13,6 +13,7 @@ Also requires **GameSpice Profile** (`GSProfileSet`, `GSProfile`, `GSProfileRunt
 | Read | Before |
 | --- | --- |
 | [docs/design.md](docs/design.md) | changing anything: sites as values, vetoes vs opinions, `MetaMatchesRequest`, the fallback, one generator per request, node traps, protection, what it does not do |
+| [docs/world-edit.md](docs/world-edit.md) | the world editor's data: the world json, the edits patch and its round trip through regen, the check rules |
 | [docs/map-data-tools.md](docs/map-data-tools.md) | the planned mover watch and cull, strategies and spread, authored points, the map data store and bundle, admin tools: which addon owns each |
 
 ## Layout
@@ -32,7 +33,10 @@ Also requires **GameSpice Profile** (`GSProfileSet`, `GSProfile`, `GSProfileRunt
 | `nodes/` | `GSSpawnMarker3D`, `GSSpawnMarker2D`, `GSSpawnArea3D` (optionally a safe zone), `GSSpawnArea2D`; each has `to_site()` |
 | `runtime/gs_spawn_director.gd` | `GSSpawnDirector`: `refresh`, `choose`, `choose_from`, `choose_batch` (`spread` keeps a batch apart, `grouped` keeps a team together), `reset_groups` (also run by `refresh` and a map change), `ensure_generated` (`generate_fn`, cached per map id, version, `generate_count` and `generate_clearance`), respawn timing, `can_see_fn` |
 | `runtime/gs_entity_spawner.gd` | `GSEntitySpawner`: factory-driven spawner for any entity from a `spawner` profile ([docs/entity-spawner.md](docs/entity-spawner.md)) |
-| `examples/spawn_selftest.tscn`, `entity_spawner_selftest.tscn` | the suites: no level loaded |
+| `edit/gs_spawn_world_doc.gd`, `gs_spawn_edit_history.gd` | `GSSpawnWorldDoc`: a converted map's world json (`worlds/<id>/<id>.json`: spawns, control points, volumes, entities) open for editing, every change through `put`, undo/redo via `GSSpawnEditHistory` (`limit` 0 = all); the stale `dot-bsp-source` key is named and rewritten ([docs/world-edit.md](docs/world-edit.md)) |
+| `edit/gs_spawn_world_patch.gd` | `GSSpawnWorldPatch`: the edits as `<id>.edits.json` (`gs-world-edits` v1), ops matched by identity, idempotent `apply` (gs-map-convert's `apply_world_edits.py` is the same rules) |
+| `edit/gs_spawn_world_check.gd`, `gs_spawn_check_view.gd` | `GSSpawnWorldCheck`: check_spawns / check_control_points / check_modes in metres plus enemy sight, clustering and off-nav, geometry through `ray_fn` / `nav_fn`, every threshold 0 = off; `GSSpawnCheckView`: one line mesh of markers, rings, boxes and sight lines, rebuilt on demand |
+| `examples/spawn_selftest.tscn`, `entity_spawner_selftest.tscn`, `world_edit_selftest.tscn` | the suites: no level loaded |
 
 Paths except `examples/` are in `addons/gs_spawn/`.
 
