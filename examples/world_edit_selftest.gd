@@ -8,7 +8,7 @@ extends Node
 ## godot --headless --path . res://examples/world_edit_selftest.tscn
 ## [/codeblock]
 
-const CHECKS := 57
+const CHECKS := 59
 
 var _passed := 0
 var _failed := 0
@@ -283,7 +283,10 @@ func _view() -> void:
 	doc.open(_world(), "test")
 	var key := doc.add("spawns", GSSpawnWorldDoc.new_spawn(Vector3(1, 0, 1), 0.0, "any"))
 	_check(GSSpawnCheckView.label_of("spawns", "spawns#2", doc.item("spawns", "spawns#2")) == "spawn 3 (red)", "a loaded spawn is labelled by its 1-based number and team")
-	_check(GSSpawnCheckView.label_of("spawns", key, doc.item("spawns", key)) == "new spawn 1 (any team)", "an added spawn is labelled new, not by its raw key")
+	var numbered := GSSpawnCheckView.label_of("spawns", key, doc.item("spawns", key), doc)
+	_check(numbered == "spawn %d (any team, new)" % (doc.base_keys("spawns").size() + 1)
+		and GSSpawnCheckView.label_of("spawns", key, doc.item("spawns", key)) == "spawn 1 (any team, new)", "an added spawn is numbered after the loaded ones and marked new (%s)" % numbered)
+	_check(GSSpawnCheckView.rule_name("enemy_sight") == "enemy in sight" and GSSpawnCheckView.rule_name("some_rule") == "some rule", "rule ids read as words")
 	_check(GSSpawnCheckView.label_of("control_points", "control_points#0", doc.item("control_points", "control_points#0")) == "point A"
 		and GSSpawnCheckView.label_of("volumes", "volumes#0", doc.item("volumes", "volumes#0")) == "regen 1", "points use their name, lockers read regen")
 	var view := GSSpawnCheckView.new()
@@ -298,4 +301,19 @@ func _view() -> void:
 	view.rebuild(GSSpawnWorldDoc.new())
 	_check(labels == doc.count("spawns") + doc.count("control_points") + doc.count("volumes") + doc.count("entities")
 		and mesh.get_surface_count() == 0, "one label per item, and an empty doc draws no surface (%d labels)" % labels)
+	var crowd := GSSpawnWorldDoc.new()
+	crowd.open({"format": GSSpawnWorldDoc.WORLD_FORMAT, "map": "crowd", "spawns": [
+		{"at": [0.0, 0.0, 0.0], "team": "red", "yaw": 0.0}, {"at": [0.3, 0.0, 0.0], "team": "red", "yaw": 0.0},
+		{"at": [12.0, 0.0, 0.0], "team": "blue", "yaw": 0.0}], "control_points": [], "volumes": [], "entities": []}, "crowd")
+	view.rebuild(crowd)
+	var cam := Camera3D.new()
+	add_child(cam)
+	cam.look_at_from_position(Vector3(0, 2, 10), Vector3(0, 2, 0))
+	var moved := view.spread_labels(cam)
+	var offs := PackedFloat32Array()
+	for l in view.get_child(1).get_children():
+		if not l.is_queued_for_deletion():
+			offs.append((l as Label3D).offset.y)
+	_check(moved == 1 and offs.size() == 3 and offs[0] != offs[1] and offs[2] == view.label_lift_px, "two spawns side by side get stacked labels, a far one keeps its place (%s)" % str(offs))
+	cam.queue_free()
 	view.queue_free()

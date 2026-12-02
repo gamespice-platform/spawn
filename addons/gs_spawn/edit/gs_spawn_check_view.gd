@@ -5,10 +5,13 @@ extends Node3D
 ## 1080p: each spawn a team-tinted disc with a thick post (green good, magenta flagged) and a ground
 ## arrow for its facing, each control point a filled ring of its radius and a tall post, each volume
 ## a tinted box, each entity a diamond, and a line between every pair of spawns that see each other.
-## Every item carries a one-line billboard label from [method label_of]; the selected one also lists
-## its failed rules. One [ArrayMesh] (translucent fills,
+## Every item carries a one-line billboard label from [method label_of], bottom-aligned a few pixels
+## above its marker so no pole or edge crosses it; the selected one is white and also lists its failed
+## rules, and its marker keeps its colours under a white ring. One [ArrayMesh] (translucent fills,
 ## see-through solids, thin lines) and a pool of [Label3D], rebuilt only by [method rebuild] (on an
-## edit or a new check), never per frame.
+## edit or a new check). Labels that would overlap on screen are stacked apart by
+## [method spread_labels], which runs at most [member spread_hz] times a second and only when the
+## camera has moved.
 
 const OK_COLOR := Color(0.25, 0.9, 0.35)
 ## Magenta, so a flagged red-team spawn is never mistaken for its team colour.
@@ -20,6 +23,15 @@ const POINT_COLOR := Color(1.0, 0.8, 0.2)
 const VOLUME_COLOR := Color(0.3, 0.9, 0.95)
 const ENTITY_COLOR := Color(0.75, 0.6, 1.0)
 const SELECT_COLOR := Color(1.0, 1.0, 1.0)
+## Readable names of [GSSpawnWorldCheck]'s rule ids, for [method rule_name].
+const RULE_NAMES := {
+	"few": "too few spawns", "team_short": "team short of spawns", "clustered": "spawns too close",
+	"facing_wall": "faces a wall", "high": "no floor below", "enemy_sight": "enemy in sight",
+	"off_nav": "not on the navmesh", "modes_missing": "mode without spawns", "side_short": "side short of spawns",
+	"cp_few_points": "too few control points", "cp_schema": "point data incomplete", "cp_radius": "point radius",
+	"cp_no_floor": "point without floor", "cp_off_nav": "point not on the navmesh",
+	"cp_wrong_side": "point on the wrong side", "cp_ends": "point order",
+}
 
 ## Marker height and facing arrow length, metres.
 @export var post_height := 1.8
@@ -38,6 +50,12 @@ const SELECT_COLOR := Color(1.0, 1.0, 1.0)
 @export var label_font_size := 22
 ## Labels farther than this from the camera are hidden, metres; 0 = always shown.
 @export var label_range := 0.0
+## Gap between a label's bottom edge and its anchor, label pixels.
+@export var label_lift_px := 10.0
+## Label outline width, label pixels.
+@export var label_outline := 12
+## How often overlapping labels are stacked apart while the camera moves; 0 = never.
+@export var spread_hz := 10.0
 
 ## The key drawn in [constant SELECT_COLOR].
 var selected := ""
@@ -55,6 +73,9 @@ var _solid_v := PackedVector3Array()
 var _solid_c := PackedColorArray()
 var _line_v := PackedVector3Array()
 var _line_c := PackedColorArray()
+var _spread_wait := 0.0
+var _spread_cam := Transform3D()
+var _spread_dirty := true
 
 
 func _ready() -> void:
@@ -75,27 +96,107 @@ func _ready() -> void:
 	add_child(_labels_root)
 
 
+func _process(delta: float) -> void:
+	if spread_hz <= 0.0 or not labels or _labels_root.get_child_count() < 2:
+		return
+	_spread_wait -= delta
+	if _spread_wait > 0.0:
+		return
+	_spread_wait = 1.0 / spread_hz
+	var cam := get_viewport().get_camera_3d() if get_viewport() != null else null
+	if cam == null:
+		return
+	var t := cam.global_transform
+	if not _spread_dirty and t.is_equal_approx(_spread_cam):
+		return
+	_spread_cam = t
+	_spread_dirty = false
+	spread_labels(cam)
+
+
 ## A readable name for one item, as the panel and the labels show it: "spawn 3 (red)",
-## "new spawn 1 (any team)", "point A", "regen 2", or an entity's classname.
-static func label_of(list: String, key: String, it: Dictionary) -> String:
+## "spawn 4 (any team, new)", "point A", "regen 2", or an entity's classname. An added item is
+## numbered after the loaded ones of its list when [param doc] is given (else by its add order).
+static func label_of(list: String, key: String, it: Dictionary, doc: GSSpawnWorldDoc = null) -> String:
 	var added := key.contains("+")
-	var n := key.get_slice("+" if added else "#", 1)
-	var num := str(int(n) + (0 if added else 1))
-	var prefix := "new " if added else ""
+	var num := int(key.get_slice("+" if added else "#", 1)) + (0 if added else 1)
+	if added and doc != null:
+		num = doc.base_keys(list).size()
+		for k in doc.keys(list):
+			if k.contains("+"):
+				num += 1
+			if k == key:
+				break
+	var new_tag := ", new" if added else ""
 	match list:
 		"spawns":
 			var team := GSSpawnWorldDoc.team_of(it)
-			return "%sspawn %s (%s)" % [prefix, num, "any team" if team == "any" else team]
+			return "spawn %d (%s%s)" % [num, "any team" if team == "any" else team, new_tag]
 		"control_points":
 			var title := str(it.get("name", ""))
-			return "%spoint %s" % [prefix, title if title != "" else num]
+			return "point %s%s" % [title if title != "" else str(num), " (new)" if added else ""]
 		"volumes":
 			var kind := str(it.get("kind", ""))
-			return "%s%s %s" % [prefix, "regen" if kind == "regenerate" or kind == "" else kind, num]
+			return "%s %d%s" % ["regen" if kind == "regenerate" or kind == "" else kind, num, " (new)" if added else ""]
 		"entities":
 			var cls := str(it.get("classname", ""))
-			return "%s%s %s" % [prefix, cls if cls != "" else "entity", num]
+			return "%s %d%s" % [cls if cls != "" else "entity", num, " (new)" if added else ""]
 	return key
+
+
+## Stacks labels that overlap on [param cam]'s screen: nearest first keeps its place, each later one
+## moves up just clear of those already placed. Returns how many labels moved.
+func spread_labels(cam: Camera3D) -> int:
+	var vp := cam.get_viewport()
+	if vp == null:
+		return 0
+	var vp_h := vp.get_visible_rect().size.y
+	# screen px per label px at a fixed_size label (its world size scales with view depth)
+	var k := 1.0
+	if cam.projection == Camera3D.PROJECTION_PERSPECTIVE:
+		k = vp_h / (2.0 * tan(deg_to_rad(cam.fov) * 0.5))
+	var placed: Array[Rect2] = []
+	var items: Array = []
+	for child in _labels_root.get_children():
+		var l := child as Label3D
+		if l == null or l.is_queued_for_deletion():
+			continue
+		l.offset.y = label_lift_px
+		if cam.is_position_behind(l.global_position):
+			continue
+		items.append([cam.global_position.distance_squared_to(l.global_position), l])
+	items.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+	var moved := 0
+	for row: Array in items:
+		var l := row[1] as Label3D
+		var px := l.pixel_size * k
+		var at := cam.unproject_position(l.global_position)
+		var lines := l.text.split("\n")
+		var widest := 0
+		for line in lines:
+			widest = maxi(widest, line.length())
+		var w := float(widest) * float(l.font_size) * 0.55 * px + 8.0
+		var h := float(lines.size()) * float(l.font_size) * 1.2 * px + 4.0
+		var bottom := at.y - label_lift_px * px
+		var r := Rect2(at.x - w * 0.5, bottom - h, w, h)
+		var lift := 0.0
+		var guard := 0
+		var hit := true
+		while hit and guard < 16:
+			hit = false
+			guard += 1
+			for o in placed:
+				if o.intersects(r):
+					var step := r.end.y - o.position.y + 2.0
+					r.position.y -= step
+					lift += step
+					hit = true
+					break
+		placed.append(r)
+		if lift > 0.0:
+			l.offset.y = label_lift_px + lift / maxf(px, 1e-6)
+			moved += 1
+	return moved
 
 
 ## Redraws everything from [param doc] and [param check] (a [method GSSpawnWorldCheck.run] result, or empty).
@@ -111,44 +212,52 @@ func rebuild(doc: GSSpawnWorldDoc, check: Dictionary = {}) -> void:
 		var it := doc.item("spawns", key)
 		var p := GSSpawnWorldDoc.position_of("spawns", it)
 		var sel := key == selected
-		var c := SELECT_COLOR if sel else (BAD_COLOR if bad.has(key) else OK_COLOR)
+		var c := BAD_COLOR if bad.has(key) else OK_COLOR
 		var team := _team_color(GSSpawnWorldDoc.team_of(it))
 		if bool(it.get("disabled", false)):
 			c = c.darkened(0.6)
 			team = team.darkened(0.6)
 		_disc(p + Vector3.UP * 0.03, spawn_radius, team)
 		_ring(p + Vector3.UP * 0.04, spawn_radius, team, line_width)
+		if sel:
+			_ring(p + Vector3.UP * 0.05, spawn_radius + 0.25, SELECT_COLOR, line_width * 1.2)
 		_post(p, post_height, c, line_width * 1.6)
 		var r := deg_to_rad(float(it.get("yaw", 0.0)))
 		_arrow(p + Vector3.UP * 0.06, Vector3(-sin(r), 0.0, -cos(r)), spawn_radius + tick_length, c)
-		_label(p + Vector3.UP * (post_height + 0.35), label_of("spawns", key, it), bad.get(key), c, sel)
+		_label(p + Vector3.UP * post_height, label_of("spawns", key, it, doc), bad.get(key), c, sel)
 	for key in doc.keys("control_points"):
 		var it := doc.item("control_points", key)
 		var p := GSSpawnWorldDoc.position_of("control_points", it)
 		var sel := key == selected
-		var c := SELECT_COLOR if sel else (BAD_COLOR if bad.has(key) else POINT_COLOR)
+		var c := BAD_COLOR if bad.has(key) else POINT_COLOR
 		var radius := float(it.get("radius", 3.6576))
 		_disc(p + Vector3.UP * 0.02, radius, c)
 		_ring(p + Vector3.UP * 0.05, radius, c, line_width * 1.4)
 		_post(p, post_height * 1.5, c, line_width * 2.0)
+		if sel:
+			_ring(p + Vector3.UP * 0.06, radius + 0.3, SELECT_COLOR, line_width * 1.2)
 		_diamond(p + Vector3.UP * post_height * 1.5, 0.3, c)
-		_label(p + Vector3.UP * (post_height * 1.5 + 0.6), label_of("control_points", key, it), bad.get(key), c, sel)
+		_label(p + Vector3.UP * (post_height * 1.5 + 0.3), label_of("control_points", key, it, doc), bad.get(key), c, sel)
 	for key in doc.keys("volumes"):
 		var it := doc.item("volumes", key)
 		var box := GSSpawnWorldDoc.bounds_of(it)
 		if box.size == Vector3.ZERO:
 			continue
 		var sel := key == selected
-		var c := SELECT_COLOR if sel else (BAD_COLOR if bad.has(key) else VOLUME_COLOR)
+		var c := BAD_COLOR if bad.has(key) else VOLUME_COLOR
 		_box(box, c)
-		_label(box.get_center() + Vector3.UP * (box.size.y * 0.5 + 0.35), label_of("volumes", key, it), bad.get(key), c, sel)
+		if sel:
+			_ring(Vector3(box.get_center().x, box.position.y + 0.05, box.get_center().z), box.size.length() * 0.5 + 0.3, SELECT_COLOR, line_width * 1.2)
+		_label(box.get_center() + Vector3.UP * box.size.y * 0.5, label_of("volumes", key, it, doc), bad.get(key), c, sel)
 	for key in doc.keys("entities"):
 		var it := doc.item("entities", key)
 		var p := GSSpawnWorldDoc.position_of("entities", it)
 		var sel := key == selected
-		var c := SELECT_COLOR if sel else (BAD_COLOR if bad.has(key) else ENTITY_COLOR)
+		var c := BAD_COLOR if bad.has(key) else ENTITY_COLOR
 		_diamond(p, 0.25, c)
-		_label(p + Vector3.UP * 0.6, label_of("entities", key, it), bad.get(key), c, sel)
+		if sel:
+			_ring(p + Vector3.UP * 0.02, 0.6, SELECT_COLOR, line_width * 1.2)
+		_label(p + Vector3.UP * 0.25, label_of("entities", key, it, doc), bad.get(key), c, sel)
 	for f: Variant in check.get("findings", []) as Array:
 		var finding := f as Dictionary
 		if str(finding.get("rule", "")) != "enemy_sight":
@@ -161,6 +270,8 @@ func rebuild(doc: GSSpawnWorldDoc, check: Dictionary = {}) -> void:
 	_commit(_fill_v, _fill_c, Mesh.PRIMITIVE_TRIANGLES, _fill_mat)
 	_commit(_solid_v, _solid_c, Mesh.PRIMITIVE_TRIANGLES, _solid_mat)
 	_commit(_line_v, _line_c, Mesh.PRIMITIVE_LINES, _line_mat)
+	_spread_dirty = true
+	_spread_wait = 0.0
 
 
 ## Adds one surface, only when it has vertices (an empty surface is an engine error).
@@ -183,16 +294,18 @@ func _label(at: Vector3, text: String, rules: Variant, c: Color, sel: bool) -> v
 	# the selected item's label lists its failed rules; the others stay one line so neighbours do not overlap
 	if sel and (rules is Array or rules is PackedStringArray):
 		for rule: Variant in rules:
-			bits.append(str(rule))
+			bits.append(rule_name(str(rule)))
 	l.text = text if bits.is_empty() else "%s\n%s" % [text, ", ".join(bits)]
 	l.position = at
+	l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	l.offset = Vector2(0.0, label_lift_px)
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.fixed_size = true
 	l.pixel_size = 0.0012
 	l.font_size = label_font_size + (4 if sel else 0)
-	l.outline_size = 8
-	l.outline_modulate = Color(0, 0, 0, 0.9)
-	l.modulate = c.lightened(0.25)
+	l.outline_size = label_outline
+	l.outline_modulate = Color(0, 0, 0, 1.0)
+	l.modulate = SELECT_COLOR if sel else c.lightened(0.25)
 	l.no_depth_test = true
 	l.render_priority = 12
 	l.outline_render_priority = 11
@@ -200,6 +313,11 @@ func _label(at: Vector3, text: String, rules: Variant, c: Color, sel: bool) -> v
 	if label_range > 0.0:
 		l.visibility_range_end = label_range
 	_labels_root.add_child(l)
+
+
+## A check rule's readable name for a panel or label ("enemy_sight" -> "enemy in sight"); an unknown id as is.
+static func rule_name(rule: String) -> String:
+	return str(RULE_NAMES.get(rule, rule.replace("_", " ")))
 
 
 static func _team_color(team: String) -> Color:

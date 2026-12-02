@@ -158,6 +158,11 @@ static func nav_closest(map: RID) -> Callable:
 	return func(p: Vector3) -> Vector3: return NavigationServer3D.map_get_closest_point(map, p)
 
 
+## "1 spawn", "3 spawns".
+static func _n(count: int, noun: String) -> String:
+	return "%d %s%s" % [count, noun, "" if count == 1 else "s"]
+
+
 func _add(out: Dictionary, rule: String, list: String, key: String, at: Vector3, message: String, other: String = "") -> void:
 	(out["findings"] as Array).append({"rule": rule, "list": list, "key": key, "at": at, "message": message, "other": other})
 	if key.is_empty():
@@ -180,7 +185,7 @@ func _skip(out: Dictionary, rules: PackedStringArray) -> void:
 
 func _count_rules(doc: GSSpawnWorldDoc, keys: PackedStringArray, sides: PackedInt32Array, out: Dictionary) -> void:
 	if min_spawns > 0 and keys.size() < min_spawns:
-		_add(out, "few", "spawns", "", Vector3.ZERO, "%d spawns, want %d" % [keys.size(), min_spawns])
+		_add(out, "few", "spawns", "", Vector3.ZERO, "%s, needs at least %d" % [_n(keys.size(), "spawn"), min_spawns])
 	if min_team <= 0:
 		return
 	var tagged := {}
@@ -190,7 +195,7 @@ func _count_rules(doc: GSSpawnWorldDoc, keys: PackedStringArray, sides: PackedIn
 			tagged[t] = int(tagged.get(t, 0)) + 1
 	for t: Variant in tagged.keys():
 		if int(tagged[t]) < min_team:
-			_add(out, "team_short", "spawns", "", Vector3.ZERO, "%s has %d spawns, want %d" % [str(t), int(tagged[t]), min_team])
+			_add(out, "team_short", "spawns", "", Vector3.ZERO, "%s has %s, needs %d" % [str(t), _n(int(tagged[t]), "spawn"), min_team])
 
 
 ## Pairs closer than [member cluster_distance], found through a grid of that cell size (no all-pairs scan).
@@ -215,7 +220,7 @@ func _cluster(keys: PackedStringArray, points: PackedVector3Array, out: Dictiona
 					var near: PackedInt32Array = grid.get(c + Vector3i(dx, dy, dz), PackedInt32Array())
 					for j in near:
 						if j != i and points[i].distance_squared_to(points[j]) < limit:
-							_add(out, "clustered", "spawns", keys[i], points[i], "%.2f m from %s" % [points[i].distance_to(points[j]), keys[j]], keys[j])
+							_add(out, "clustered", "spawns", keys[i], points[i], "only %.1f m from %s" % [points[i].distance_to(points[j]), keys[j]], keys[j])
 
 
 func _geometry(keys: PackedStringArray, points: PackedVector3Array, yaws: PackedFloat32Array, out: Dictionary) -> void:
@@ -226,9 +231,9 @@ func _geometry(keys: PackedStringArray, points: PackedVector3Array, yaws: Packed
 			var r := deg_to_rad(yaws[i])
 			var ahead := Vector3(-sin(r), 0.0, -cos(r)) * wall_distance
 			if bool(ray_fn.call(eye, eye + ahead)):
-				_add(out, "facing_wall", "spawns", keys[i], feet, "solid within %.2f m ahead" % wall_distance)
+				_add(out, "facing_wall", "spawns", keys[i], feet, "faces a wall within %.1f m" % wall_distance)
 		if max_drop > 0.0 and not bool(ray_fn.call(feet + Vector3.UP * 0.15, feet - Vector3.UP * max_drop)):
-			_add(out, "high", "spawns", keys[i], feet, "no floor within %.2f m" % max_drop)
+			_add(out, "high", "spawns", keys[i], feet, "no floor within %.1f m below" % max_drop)
 
 
 func _sight(keys: PackedStringArray, points: PackedVector3Array, sides: PackedInt32Array, out: Dictionary) -> void:
@@ -249,8 +254,8 @@ func _sight(keys: PackedStringArray, points: PackedVector3Array, sides: PackedIn
 			cast += 1
 			if not bool(ray_fn.call(points[i] + up, points[j] + up)):
 				var d := points[i].distance_to(points[j])
-				_add(out, "enemy_sight", "spawns", keys[i], points[i], "sees enemy %s at %.1f m" % [keys[j], d], keys[j])
-				_add(out, "enemy_sight", "spawns", keys[j], points[j], "sees enemy %s at %.1f m" % [keys[i], d], keys[i])
+				_add(out, "enemy_sight", "spawns", keys[i], points[i], "in sight of enemy %s, %.0f m away" % [keys[j], d], keys[j])
+				_add(out, "enemy_sight", "spawns", keys[j], points[j], "in sight of enemy %s, %.0f m away" % [keys[i], d], keys[i])
 
 
 func _nav(keys: PackedStringArray, points: PackedVector3Array, out: Dictionary) -> void:
@@ -260,7 +265,7 @@ func _nav(keys: PackedStringArray, points: PackedVector3Array, out: Dictionary) 
 		var on: Vector3 = nav_fn.call(points[i])
 		var d := on.distance_to(points[i])
 		if d > nav_tolerance:
-			_add(out, "off_nav", "spawns", keys[i], points[i], "nav mesh %.1f m away" % d)
+			_add(out, "off_nav", "spawns", keys[i], points[i], "%.1f m from the navmesh" % d)
 
 
 func _modes(zone_modes: PackedStringArray, sides: PackedInt32Array, out: Dictionary) -> void:
@@ -268,7 +273,7 @@ func _modes(zone_modes: PackedStringArray, sides: PackedInt32Array, out: Diction
 		return
 	for m in required_modes:
 		if not zone_modes.has(m):
-			_add(out, "modes_missing", "", "", Vector3.ZERO, "zone lacks mode %s" % m)
+			_add(out, "modes_missing", "", "", Vector3.ZERO, "no spawn is tagged for mode %s" % m)
 	if min_team <= 0 or not (zone_modes.has("tdm") or zone_modes.has("cp") or zone_modes.has("ctf")):
 		return
 	var red := 0
@@ -277,7 +282,7 @@ func _modes(zone_modes: PackedStringArray, sides: PackedInt32Array, out: Diction
 		red += 1 if s != 2 else 0
 		blue += 1 if s != 1 else 0
 	if red < min_team or blue < min_team:
-		_add(out, "side_short", "spawns", "", Vector3.ZERO, "sides red %d blue %d, want %d each" % [red, blue, min_team])
+		_add(out, "side_short", "spawns", "", Vector3.ZERO, "red side has %s, blue %s, needs %d each" % [_n(red, "spawn"), _n(blue, "spawn"), min_team])
 
 
 func _control_points(doc: GSSpawnWorldDoc, keys: PackedStringArray, points: PackedVector3Array, sides: PackedInt32Array,
@@ -291,7 +296,7 @@ func _control_points(doc: GSSpawnWorldDoc, keys: PackedStringArray, points: Pack
 		elif sides[i] == 2:
 			blue.append(points[i])
 	if zone_modes.has("cp") and (cps.size() < 2 or red.is_empty() or blue.is_empty()):
-		_add(out, "cp_few_points", "control_points", "", Vector3.ZERO, "%d points, sides red %d blue %d" % [cps.size(), red.size(), blue.size()])
+		_add(out, "cp_few_points", "control_points", "", Vector3.ZERO, "%s: red side %d, blue side %d" % [_n(cps.size(), "control point"), red.size(), blue.size()])
 	var ids := {}
 	var orders := {}
 	var good: Array[Dictionary] = []
@@ -319,7 +324,7 @@ func _control_points(doc: GSSpawnWorldDoc, keys: PackedStringArray, points: Pack
 		if ray_fn.is_valid() and cp_max_drop > 0.0 and not bool(ray_fn.call(at + Vector3.UP * 0.15, at - Vector3.UP * cp_max_drop)):
 			_add(out, "cp_no_floor", "control_points", key, at, "no floor within %.2f m" % cp_max_drop)
 		if nav_fn.is_valid() and nav_tolerance > 0.0 and (nav_fn.call(at) as Vector3).distance_to(at) > nav_tolerance:
-			_add(out, "cp_off_nav", "control_points", key, at, "off the nav mesh")
+			_add(out, "cp_off_nav", "control_points", key, at, "off the navmesh")
 		good.append({"key": key, "at": at, "owner": str(cp["owner"]), "order": order, "red": _flat_near(at, red), "blue": _flat_near(at, blue)})
 	if good.is_empty() or red.is_empty() or blue.is_empty():
 		return
