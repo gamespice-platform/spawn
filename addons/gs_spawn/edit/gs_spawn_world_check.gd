@@ -249,8 +249,8 @@ func _sight(keys: PackedStringArray, points: PackedVector3Array, sides: PackedIn
 			cast += 1
 			if not bool(ray_fn.call(points[i] + up, points[j] + up)):
 				var d := points[i].distance_to(points[j])
-				_add(out, "enemy_sight", "spawns", keys[i], points[i], "sees blue %s at %.1f m" % [keys[j], d], keys[j])
-				_add(out, "enemy_sight", "spawns", keys[j], points[j], "sees red %s at %.1f m" % [keys[i], d], keys[i])
+				_add(out, "enemy_sight", "spawns", keys[i], points[i], "sees enemy %s at %.1f m" % [keys[j], d], keys[j])
+				_add(out, "enemy_sight", "spawns", keys[j], points[j], "sees enemy %s at %.1f m" % [keys[i], d], keys[i])
 
 
 func _nav(keys: PackedStringArray, points: PackedVector3Array, out: Dictionary) -> void:

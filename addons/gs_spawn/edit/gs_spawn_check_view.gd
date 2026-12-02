@@ -5,7 +5,8 @@ extends Node3D
 ## 1080p: each spawn a team-tinted disc with a thick post (green good, magenta flagged) and a ground
 ## arrow for its facing, each control point a filled ring of its radius and a tall post, each volume
 ## a tinted box, each entity a diamond, and a line between every pair of spawns that see each other.
-## Every item carries a billboard label from [method label_of]. One [ArrayMesh] (translucent fills,
+## Every item carries a one-line billboard label from [method label_of]; the selected one also lists
+## its failed rules. One [ArrayMesh] (translucent fills,
 ## see-through solids, thin lines) and a pool of [Label3D], rebuilt only by [method rebuild] (on an
 ## edit or a new check), never per frame.
 
@@ -26,9 +27,9 @@ const SELECT_COLOR := Color(1.0, 1.0, 1.0)
 ## Segments of a control point ring and a spawn disc.
 @export var ring_segments := 32
 ## Width of the thick strokes (posts, rings, box edges), metres.
-@export var line_width := 0.07
+@export var line_width := 0.09
 ## Radius of a spawn's footprint disc, metres.
-@export var spawn_radius := 0.5
+@export var spawn_radius := 0.6
 ## Alpha of the translucent fills (discs, volume faces).
 @export var fill_alpha := 0.22
 ## Draw a label over every item.
@@ -179,7 +180,8 @@ func _label(at: Vector3, text: String, rules: Variant, c: Color, sel: bool) -> v
 		return
 	var l := Label3D.new()
 	var bits := PackedStringArray()
-	if rules is Array or rules is PackedStringArray:
+	# the selected item's label lists its failed rules; the others stay one line so neighbours do not overlap
+	if sel and (rules is Array or rules is PackedStringArray):
 		for rule: Variant in rules:
 			bits.append(str(rule))
 	l.text = text if bits.is_empty() else "%s\n%s" % [text, ", ".join(bits)]
