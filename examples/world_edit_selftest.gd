@@ -8,7 +8,7 @@ extends Node
 ## godot --headless --path . res://examples/world_edit_selftest.tscn
 ## [/codeblock]
 
-const CHECKS := 59
+const CHECKS := 60
 
 var _passed := 0
 var _failed := 0
@@ -315,5 +315,18 @@ func _view() -> void:
 		if not l.is_queued_for_deletion():
 			offs.append((l as Label3D).offset.y)
 	_check(moved == 1 and offs.size() == 3 and offs[0] != offs[1] and offs[2] == view.label_lift_px, "two spawns side by side get stacked labels, a far one keeps its place (%s)" % str(offs))
+	view.set_screen_exclude([Rect2(-1e5, -1e5, 2e5, 2e5)])
+	view.spread_labels(cam)
+	var shown := 0
+	for l in view.get_child(1).get_children():
+		if not l.is_queued_for_deletion() and (l as Label3D).visible:
+			shown += 1
+	view.set_screen_exclude([])
+	view.spread_labels(cam)
+	var back := 0
+	for l in view.get_child(1).get_children():
+		if not l.is_queued_for_deletion() and (l as Label3D).visible:
+			back += 1
+	_check(shown == 0 and back == 3, "a label under a panel's screen rect is hidden, and shows again when the rect is cleared (%d, %d)" % [shown, back])
 	cam.queue_free()
 	view.queue_free()

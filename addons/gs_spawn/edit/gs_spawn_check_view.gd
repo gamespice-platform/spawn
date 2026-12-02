@@ -45,7 +45,7 @@ const RULE_NAMES := {
 ## Radius of a spawn's footprint disc, metres.
 @export var spawn_radius := 0.6
 ## Half-size of an entity's diamond, metres.
-@export var entity_size := 0.5
+@export var entity_size := 0.8
 ## Alpha of the translucent fills (discs, volume faces).
 @export var fill_alpha := 0.22
 ## Draw a label over every item.
@@ -82,6 +82,7 @@ var _line_c := PackedColorArray()
 var _spread_wait := 0.0
 var _spread_cam := Transform3D()
 var _spread_dirty := true
+var _exclude: Array[Rect2] = []
 
 
 func _ready() -> void:
@@ -103,7 +104,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if spread_hz <= 0.0 or not labels or _labels_root.get_child_count() < 2:
+	if spread_hz <= 0.0 or not labels or _labels_root.get_child_count() == 0 or (_labels_root.get_child_count() < 2 and _exclude.is_empty()):
 		return
 	_spread_wait -= delta
 	if _spread_wait > 0.0:
@@ -118,6 +119,17 @@ func _process(delta: float) -> void:
 	_spread_cam = t
 	_spread_dirty = false
 	spread_labels(cam)
+
+
+## Screen rects (viewport pixels) a UI panel covers: a label that would overlap one is hidden rather
+## than drawn cut under the panel. Empty = none. Re-stacks the labels on the next frame.
+func set_screen_exclude(rects: Array) -> void:
+	_exclude.clear()
+	for r: Variant in rects:
+		if r is Rect2:
+			_exclude.append(r)
+	_spread_dirty = true
+	_spread_wait = 0.0
 
 
 ## A readable name for one item, as the panel and the labels show it: "spawn 3 (red)",
@@ -151,7 +163,8 @@ static func label_of(list: String, key: String, it: Dictionary, doc: GSSpawnWorl
 
 
 ## Stacks labels that overlap on [param cam]'s screen: nearest first keeps its place, each later one
-## moves up just clear of those already placed. Returns how many labels moved.
+## moves up just clear of those already placed; one that ends over a [method set_screen_exclude] rect
+## is hidden. Returns how many labels moved.
 func spread_labels(cam: Camera3D) -> int:
 	var vp := cam.get_viewport()
 	if vp == null:
@@ -168,6 +181,7 @@ func spread_labels(cam: Camera3D) -> int:
 		if l == null or l.is_queued_for_deletion():
 			continue
 		l.offset.y = label_lift_px
+		l.visible = true
 		if cam.is_position_behind(l.global_position):
 			continue
 		items.append([cam.global_position.distance_squared_to(l.global_position), l])
@@ -198,11 +212,21 @@ func spread_labels(cam: Camera3D) -> int:
 					lift += step
 					hit = true
 					break
+		if _excluded(r):
+			l.visible = false
+			continue
 		placed.append(r)
 		if lift > 0.0:
 			l.offset.y = label_lift_px + lift / maxf(px, 1e-6)
 			moved += 1
 	return moved
+
+
+func _excluded(r: Rect2) -> bool:
+	for e in _exclude:
+		if e.intersects(r):
+			return true
+	return false
 
 
 ## Redraws everything from [param doc] and [param check] (a [method GSSpawnWorldCheck.run] result, or empty).
