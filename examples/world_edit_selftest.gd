@@ -8,7 +8,7 @@ extends Node
 ## godot --headless --path . res://examples/world_edit_selftest.tscn
 ## [/codeblock]
 
-const CHECKS := 60
+const CHECKS := 61
 
 var _passed := 0
 var _failed := 0
@@ -328,5 +328,15 @@ func _view() -> void:
 		if not l.is_queued_for_deletion() and (l as Label3D).visible:
 			back += 1
 	_check(shown == 0 and back == 3, "a label under a panel's screen rect is hidden, and shows again when the rect is cleared (%d, %d)" % [shown, back])
+	# a panel starting just right of a label's anchor: the label slides left and stays shown
+	var far: Label3D = null
+	for l in view.get_child(1).get_children():
+		if not l.is_queued_for_deletion() and (far == null or cam.global_position.distance_to(l.global_position) > cam.global_position.distance_to(far.global_position)):
+			far = l as Label3D
+	var anchor := cam.unproject_position(far.global_position)
+	view.set_screen_exclude([Rect2(anchor.x + 2.0, -1e5, 1e5, 2e5)])
+	view.spread_labels(cam)
+	_check(far.visible and far.offset.x < 0.0, "a label running into a panel slides left of it instead of hiding (offset %s)" % str(far.offset))
+	view.set_screen_exclude([])
 	cam.queue_free()
 	view.queue_free()

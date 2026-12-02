@@ -42,8 +42,8 @@ const RULE_NAMES := {
 @export var ring_segments := 32
 ## Width of the thick strokes (posts, rings, box edges), metres.
 @export var line_width := 0.09
-## Radius of a spawn's footprint disc, metres.
-@export var spawn_radius := 0.6
+## Radius of a spawn's footprint disc, metres: larger than a player so it reads at mid distance.
+@export var spawn_radius := 0.9
 ## Half-size of an entity's diamond, metres.
 @export var entity_size := 0.8
 ## Alpha of the translucent fills (discs, volume faces).
@@ -163,8 +163,9 @@ static func label_of(list: String, key: String, it: Dictionary, doc: GSSpawnWorl
 
 
 ## Stacks labels that overlap on [param cam]'s screen: nearest first keeps its place, each later one
-## moves up just clear of those already placed; one that ends over a [method set_screen_exclude] rect
-## is hidden. Returns how many labels moved.
+## moves up just clear of those already placed. One that runs into a [method set_screen_exclude] rect
+## slides left until it clears it, as long as it still touches its anchor; one that cannot is hidden.
+## Returns how many labels moved.
 func spread_labels(cam: Camera3D) -> int:
 	var vp := cam.get_viewport()
 	if vp == null:
@@ -180,7 +181,7 @@ func spread_labels(cam: Camera3D) -> int:
 		var l := child as Label3D
 		if l == null or l.is_queued_for_deletion():
 			continue
-		l.offset.y = label_lift_px
+		l.offset = Vector2(0.0, label_lift_px)
 		l.visible = true
 		if cam.is_position_behind(l.global_position):
 			continue
@@ -199,6 +200,8 @@ func spread_labels(cam: Camera3D) -> int:
 		var h := float(lines.size()) * float(l.font_size) * 1.2 * px + 4.0
 		var bottom := at.y - label_lift_px * px
 		var r := Rect2(at.x - w * 0.5, bottom - h, w, h)
+		var slide := _slide_clear(r, at.x)
+		r.position.x -= slide
 		var lift := 0.0
 		var guard := 0
 		var hit := true
@@ -216,10 +219,23 @@ func spread_labels(cam: Camera3D) -> int:
 			l.visible = false
 			continue
 		placed.append(r)
+		if slide > 0.0:
+			l.offset.x = -slide / maxf(px, 1e-6)
 		if lift > 0.0:
 			l.offset.y = label_lift_px + lift / maxf(px, 1e-6)
+		if lift > 0.0 or slide > 0.0:
 			moved += 1
 	return moved
+
+
+## How far left [param r] must move to clear every exclude rect it runs into, its right edge ending
+## at most [member label_gap_px] left of [param anchor_x]; 0 when it is clear or cannot be cleared.
+func _slide_clear(r: Rect2, anchor_x: float) -> float:
+	var slide := 0.0
+	for e in _exclude:
+		if e.intersects(r) and e.position.x > anchor_x:
+			slide = maxf(slide, r.end.x - e.position.x + label_gap_px)
+	return slide if r.end.x - slide >= anchor_x - label_gap_px else 0.0
 
 
 func _excluded(r: Rect2) -> bool:
@@ -248,10 +264,10 @@ func rebuild(doc: GSSpawnWorldDoc, check: Dictionary = {}) -> void:
 			c = c.darkened(0.6)
 			team = team.darkened(0.6)
 		_disc(p + Vector3.UP * 0.03, spawn_radius, team)
-		_ring(p + Vector3.UP * 0.04, spawn_radius, team, line_width)
+		_ring(p + Vector3.UP * 0.04, spawn_radius, team, line_width * 1.6)
 		if sel:
 			_ring(p + Vector3.UP * 0.05, spawn_radius + 0.25, SELECT_COLOR, line_width * 1.2)
-		_post(p, post_height, c, line_width * 2.4)
+		_post(p, post_height, c, line_width * 3.2)
 		var r := deg_to_rad(float(it.get("yaw", 0.0)))
 		_arrow(p + Vector3.UP * 0.07, Vector3(-sin(r), 0.0, -cos(r)), spawn_radius + tick_length, ARROW_COLOR.darkened(0.5) if bool(it.get("disabled", false)) else ARROW_COLOR)
 		# the label wears the team colour; the post says good or flagged
