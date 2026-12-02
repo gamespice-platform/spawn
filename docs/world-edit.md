@@ -47,4 +47,4 @@ Spawns may carry `modes` (`["ffa", "cp"]`). Empty means every mode. Game loaders
 - Any threshold set to 0 turns its rule off.
 - Without `ray_fn` or `nav_fn`, the geometry rules are listed in `skipped` instead of passing silently.
 - `space_ray(world3d)` and `nav_closest(map)` build both callables from a live level.
-- A run is on demand, never per frame. `GSSpawnCheckView.rebuild` draws one line mesh from a run.
+- A run is on demand, never per frame. `GSSpawnCheckView.rebuild` draws one mesh from a run (translucent fills, see-through thick strokes, thin lines) and one billboard label per item named by `label_of` ("spawn 3 (red)", "new spawn 1 (any team)", "point A", "regen 1"); a flagged item is magenta and its label lists the rules. `labels`, `label_font_size`, `label_range` (0 = always) tune the labels.

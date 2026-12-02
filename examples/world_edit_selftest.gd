@@ -8,7 +8,7 @@ extends Node
 ## godot --headless --path . res://examples/world_edit_selftest.tscn
 ## [/codeblock]
 
-const CHECKS := 52
+const CHECKS := 57
 
 var _passed := 0
 var _failed := 0
@@ -30,6 +30,7 @@ func _ready() -> void:
 	_source_format()
 	_checks()
 	_control_points()
+	_view()
 	print("world edit: %d passed, %d failed" % [_passed, _failed])
 	if _passed + _failed != CHECKS:
 		printerr("ERROR: %d checks ran, expected %d" % [_passed + _failed, CHECKS])
@@ -275,3 +276,26 @@ func _control_points() -> void:
 	for f: Variant in check.run(few, "", PackedStringArray(["cp"]))["findings"] as Array:
 		rules.append(str((f as Dictionary)["rule"]))
 	_check(rules.has("cp_few_points"), "a cp map with one point has too few")
+
+
+func _view() -> void:
+	var doc := GSSpawnWorldDoc.new()
+	doc.open(_world(), "test")
+	var key := doc.add("spawns", GSSpawnWorldDoc.new_spawn(Vector3(1, 0, 1), 0.0, "any"))
+	_check(GSSpawnCheckView.label_of("spawns", "spawns#2", doc.item("spawns", "spawns#2")) == "spawn 3 (red)", "a loaded spawn is labelled by its 1-based number and team")
+	_check(GSSpawnCheckView.label_of("spawns", key, doc.item("spawns", key)) == "new spawn 1 (any team)", "an added spawn is labelled new, not by its raw key")
+	_check(GSSpawnCheckView.label_of("control_points", "control_points#0", doc.item("control_points", "control_points#0")) == "point A"
+		and GSSpawnCheckView.label_of("volumes", "volumes#0", doc.item("volumes", "volumes#0")) == "regen 1", "points use their name, lockers read regen")
+	var view := GSSpawnCheckView.new()
+	add_child(view)
+	var check := GSSpawnWorldCheck.new()
+	check.ray_fn = _ray
+	check.nav_fn = _nav
+	view.rebuild(doc, check.run(doc))
+	var mesh := (view.get_child(0) as MeshInstance3D).mesh as ArrayMesh
+	_check(mesh.get_surface_count() == 3, "fills, solids and lines are three surfaces, got %d" % mesh.get_surface_count())
+	var labels := view.get_child(1).get_child_count()
+	view.rebuild(GSSpawnWorldDoc.new())
+	_check(labels == doc.count("spawns") + doc.count("control_points") + doc.count("volumes") + doc.count("entities")
+		and mesh.get_surface_count() == 0, "one label per item, and an empty doc draws no surface (%d labels)" % labels)
+	view.queue_free()
