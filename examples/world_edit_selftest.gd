@@ -315,6 +315,13 @@ func _view() -> void:
 		if not l.is_queued_for_deletion():
 			offs.append((l as Label3D).offset.y)
 	_check(moved == 1 and offs.size() == 3 and offs[0] != offs[1] and offs[2] == view.label_lift_px, "two spawns side by side get stacked labels, a far one keeps its place (%s)" % str(offs))
+	_view_panels(view, cam)
+	_view_gizmo_cross(view, cam)
+	cam.queue_free()
+	view.queue_free()
+
+
+func _view_panels(view: GSSpawnCheckView, cam: Camera3D) -> void:
 	view.set_screen_exclude([Rect2(-1e5, -1e5, 2e5, 2e5)])
 	view.spread_labels(cam)
 	var shown := 0
@@ -352,6 +359,9 @@ func _view() -> void:
 	view.spread_labels(cam)
 	_check(far.visible and far.text == base and far.offset.y < 0.0, "a label whose post top is behind a panel but whose foot shows goes under its gizmo (%s, %s)" % [far.text, str(far.offset)])
 	view.set_screen_exclude([])
+
+
+func _view_gizmo_cross(view: GSSpawnCheckView, cam: Camera3D) -> void:
 	# a label crossing another item's gizmo moves off it
 	var near := GSSpawnWorldDoc.new()
 	near.open({"format": GSSpawnWorldDoc.WORLD_FORMAT, "map": "near", "spawns": [{"at": [-1.5, 0.0, 4.0], "team": "red", "yaw": 0.0}],
@@ -364,5 +374,3 @@ func _view() -> void:
 			spawn_label = l as Label3D
 	_check(spawn_label != null and spawn_label.visible and spawn_label.offset != Vector2(0.0, view.label_lift_px),
 		"a label crossing another item's gizmo moves off it (%s)" % (str(spawn_label.offset) if spawn_label else "no label"))
-	cam.queue_free()
-	view.queue_free()

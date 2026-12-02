@@ -86,6 +86,12 @@ var _spread_cam := Transform3D()
 var _spread_dirty := true
 var _exclude: Array[Rect2] = []
 
+## Scratch for [method spread_labels], reused across calls: placed label rects, [label, screen rect] of every
+## gizmo in front of the camera, and [distance, label] rows.
+var _placed: Array[Rect2] = []
+var _gizmos: Array = []
+var _rows: Array = []
+
 
 func _ready() -> void:
 	for mat: StandardMaterial3D in [_fill_mat, _solid_mat, _line_mat]:
@@ -180,99 +186,116 @@ func spread_labels(cam: Camera3D) -> int:
 	var k := 1.0
 	if cam.projection == Camera3D.PROJECTION_PERSPECTIVE:
 		k = vp_h / (2.0 * tan(deg_to_rad(cam.fov) * 0.5))
-	var placed: Array[Rect2] = []
-	var items: Array = []
-	var gizmos: Array = [] # [label, screen rect] of every gizmo in front of the camera
+	_placed.clear()
+	_reset_labels(cam)
+	var moved := 0
+	for row: Array in _rows:
+		moved += _place_label(cam, row[1] as Label3D, k, _placed, _gizmos)
+	return moved
+
+
+## Resets every label to its resting text and offset; refills [member _gizmos] and [member _rows] ([distance, label], nearest first).
+func _reset_labels(cam: Camera3D) -> void:
+	_gizmos.clear()
+	_rows.clear()
 	for child in _labels_root.get_children():
 		var l := child as Label3D
 		if l == null or l.is_queued_for_deletion():
 			continue
 		l.offset = Vector2(0.0, label_lift_px)
-		l.text = str(l.get_meta(&"gs_label_text", l.text))
+		var resting: String = l.get_meta(&"gs_label_text", l.text)
+		l.text = resting
 		l.visible = true
 		var box: AABB = l.get_meta(&"gs_gizmo", AABB())
 		var g := _screen_box(cam, box)
 		if g.has_area():
-			gizmos.append([l, g])
+			_gizmos.append([l, g])
 		if cam.is_position_behind(l.global_position):
 			continue
-		items.append([cam.global_position.distance_squared_to(l.global_position), l])
-	items.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
-	var moved := 0
-	for row: Array in items:
-		var l := row[1] as Label3D
-		var px := l.pixel_size * k
-		var at := cam.unproject_position(l.global_position)
-		var foot := at
-		var foot_w: Vector3 = l.get_meta(&"gs_foot", l.global_position)
-		if not cam.is_position_behind(foot_w):
-			foot = cam.unproject_position(foot_w)
-		var own := Rect2()
-		for gr: Array in gizmos:
-			if gr[0] == l:
-				own = gr[1]
-		var lines := l.text.split("\n")
-		var widest := 0
-		for line in lines:
-			widest = maxi(widest, line.length())
-		var w := float(widest) * float(l.font_size) * 0.55 * px + 8.0
-		var h := float(lines.size()) * float(l.font_size) * 1.2 * px + 4.0
-		var bottom := at.y - label_lift_px * px
-		var r := Rect2(at.x - w * 0.5, bottom - h, w, h)
-		var start := r
-		var anchor_x := at.x
-		var pinned := false
-		var pin := _pin_left(r, at.x)
-		if is_finite(pin) and not _covered(foot):
-			# the post top is behind the panel but the item shows: the label goes under its gizmo
-			anchor_x = foot.x
-			r.position = Vector2(foot.x - w * 0.5, (own.end.y if own.has_area() else foot.y) + label_gap_px)
-			r.position.x -= _slide_clear(r, anchor_x)
-		elif is_finite(pin):
-			l.set_meta(&"gs_label_text", l.text)
-			l.text += PIN_MARK
-			var extra := float(PIN_MARK.length()) * float(l.font_size) * 0.55 * px
-			r = r.grow_individual(extra * 0.5, 0.0, extra * 0.5, 0.0)
-			r.position.x -= r.end.x - pin
-			r.position.y = foot.y - h * 0.5
-			pinned = true
-		else:
-			r.position.x -= _slide_clear(r, at.x)
-		var guard := 0
-		var hit := true
-		while hit and guard < 16:
-			hit = false
-			guard += 1
-			for o in placed:
-				if o.intersects(r):
-					r.position.y -= r.end.y - o.position.y + label_gap_px
-					hit = true
-					break
-			if hit:
-				continue
-			for gr: Array in gizmos:
-				var g: Rect2 = gr[1]
-				if gr[0] == l or not g.intersects(r):
-					continue
-				var side := r
-				if g.get_center().x >= anchor_x:
-					side.position.x = g.position.x - label_gap_px - r.size.x
-				else:
-					side.position.x = g.end.x + label_gap_px
-				if not pinned and side.end.x >= anchor_x - label_gap_px and side.position.x <= anchor_x + label_gap_px and not _excluded(side):
-					r = side
-				else:
-					r.position.y -= r.end.y - g.position.y + label_gap_px
+		_rows.append([cam.global_position.distance_squared_to(l.global_position), l])
+	_rows.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+
+
+## Places one label clear of panels, earlier labels and gizmos; returns 1 when it moved, else 0.
+func _place_label(cam: Camera3D, l: Label3D, k: float, placed: Array[Rect2], gizmos: Array) -> int:
+	var px := l.pixel_size * k
+	var at := cam.unproject_position(l.global_position)
+	var foot := at
+	var foot_w: Vector3 = l.get_meta(&"gs_foot", l.global_position)
+	if not cam.is_position_behind(foot_w):
+		foot = cam.unproject_position(foot_w)
+	var own := Rect2()
+	for gr: Array in gizmos:
+		if gr[0] == l:
+			own = gr[1]
+	var lines := l.text.split("\n")
+	var widest := 0
+	for line in lines:
+		widest = maxi(widest, line.length())
+	var w := float(widest) * float(l.font_size) * 0.55 * px + 8.0
+	var h := float(lines.size()) * float(l.font_size) * 1.2 * px + 4.0
+	var bottom := at.y - label_lift_px * px
+	var r := Rect2(at.x - w * 0.5, bottom - h, w, h)
+	var start := r
+	var anchor_x := at.x
+	var pinned := false
+	var pin := _pin_left(r, at.x)
+	if is_finite(pin) and not _covered(foot):
+		# the post top is behind the panel but the item shows: the label goes under its gizmo
+		anchor_x = foot.x
+		r.position = Vector2(foot.x - w * 0.5, (own.end.y if own.has_area() else foot.y) + label_gap_px)
+		r.position.x -= _slide_clear(r, anchor_x)
+	elif is_finite(pin):
+		l.set_meta(&"gs_label_text", l.text)
+		l.text += PIN_MARK
+		var extra := float(PIN_MARK.length()) * float(l.font_size) * 0.55 * px
+		r = r.grow_individual(extra * 0.5, 0.0, extra * 0.5, 0.0)
+		r.position.x -= r.end.x - pin
+		r.position.y = foot.y - h * 0.5
+		pinned = true
+	else:
+		r.position.x -= _slide_clear(r, at.x)
+	r = _clear_overlaps(r, l, anchor_x, pinned, placed, gizmos)
+	if _excluded(r):
+		l.visible = false
+		return 0
+	placed.append(r)
+	if r != start or pinned:
+		l.offset = Vector2((r.get_center().x - at.x) / maxf(px, 1e-6), (at.y - r.end.y) / maxf(px, 1e-6))
+		return 1
+	return 0
+
+
+## Nudges [param r] up or sideways until it clears [param placed] labels and other items' gizmos.
+func _clear_overlaps(r: Rect2, l: Label3D, anchor_x: float, pinned: bool, placed: Array[Rect2], gizmos: Array) -> Rect2:
+	var guard := 0
+	var hit := true
+	while hit and guard < 16:
+		hit = false
+		guard += 1
+		for o in placed:
+			if o.intersects(r):
+				r.position.y -= r.end.y - o.position.y + label_gap_px
 				hit = true
 				break
-		if _excluded(r):
-			l.visible = false
+		if hit:
 			continue
-		placed.append(r)
-		if r != start or pinned:
-			l.offset = Vector2((r.get_center().x - at.x) / maxf(px, 1e-6), (at.y - r.end.y) / maxf(px, 1e-6))
-			moved += 1
-	return moved
+		for gr: Array in gizmos:
+			var g: Rect2 = gr[1]
+			if gr[0] == l or not g.intersects(r):
+				continue
+			var side := r
+			if g.get_center().x >= anchor_x:
+				side.position.x = g.position.x - label_gap_px - r.size.x
+			else:
+				side.position.x = g.end.x + label_gap_px
+			if not pinned and side.end.x >= anchor_x - label_gap_px and side.position.x <= anchor_x + label_gap_px and not _excluded(side):
+				r = side
+			else:
+				r.position.y -= r.end.y - g.position.y + label_gap_px
+			hit = true
+			break
+	return r
 
 
 ## [param box]'s screen bounds on [param cam]; empty when it is empty or any corner is behind the camera.
