@@ -6,7 +6,7 @@ extends Node3D
 ## ground arrow for its facing and a label in its team colour, each control point a filled ring of its radius and a tall post, each volume
 ## a tinted box, each entity a diamond, and a ground line between every pair of spawns that see each other.
 ## Every item carries a one-line billboard label from [method label_of], bottom-aligned a few pixels
-## above its marker so no pole or edge crosses it; the selected one is white and also lists its failed
+## above its marker so no pole or edge crosses it; the selected one is larger, keeps its colour and lists its failed
 ## rules, and its marker keeps its colours under a white ring. One [ArrayMesh] (translucent fills,
 ## see-through solids, thin lines) and a pool of [Label3D], rebuilt only by [method rebuild] (on an
 ## edit or a new check). Labels that would overlap on screen are stacked apart by
@@ -337,7 +337,8 @@ func _label(at: Vector3, text: String, rules: Variant, c: Color, sel: bool) -> v
 	l.font_size = label_font_size + (4 if sel else 0)
 	l.outline_size = label_outline
 	l.outline_modulate = Color(0, 0, 0, 1.0)
-	l.modulate = SELECT_COLOR if sel else c.lightened(0.25)
+	# the selected label keeps its team colour (the white ring marks the selection) and is larger
+	l.modulate = c.lightened(0.25)
 	l.no_depth_test = true
 	l.render_priority = 12
 	l.outline_render_priority = 11
