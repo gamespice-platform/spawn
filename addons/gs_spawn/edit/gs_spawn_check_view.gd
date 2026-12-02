@@ -2,9 +2,9 @@ class_name GSSpawnCheckView
 extends Node3D
 
 ## Draws a [GSSpawnWorldDoc] and a [GSSpawnWorldCheck] result as bold, labelled gizmos that read at
-## 1080p: each spawn a team-tinted disc with a thick post (green good, magenta flagged) and a ground
-## arrow for its facing, each control point a filled ring of its radius and a tall post, each volume
-## a tinted box, each entity a diamond, and a line between every pair of spawns that see each other.
+## 1080p: each spawn a team-tinted disc with a thick post (green good, magenta flagged), an orange
+## ground arrow for its facing and a label in its team colour, each control point a filled ring of its radius and a tall post, each volume
+## a tinted box, each entity a diamond, and a ground line between every pair of spawns that see each other.
 ## Every item carries a one-line billboard label from [method label_of], bottom-aligned a few pixels
 ## above its marker so no pole or edge crosses it; the selected one is white and also lists its failed
 ## rules, and its marker keeps its colours under a white ring. One [ArrayMesh] (translucent fills,
@@ -23,6 +23,8 @@ const POINT_COLOR := Color(1.0, 0.8, 0.2)
 const VOLUME_COLOR := Color(0.3, 0.9, 0.95)
 const ENTITY_COLOR := Color(0.75, 0.6, 1.0)
 const SELECT_COLOR := Color(1.0, 1.0, 1.0)
+## A spawn's facing arrow: orange, apart from every team, state and point colour.
+const ARROW_COLOR := Color(1.0, 0.55, 0.1)
 ## Readable names of [GSSpawnWorldCheck]'s rule ids, for [method rule_name].
 const RULE_NAMES := {
 	"few": "too few spawns", "team_short": "team short of spawns", "clustered": "spawns too close",
@@ -35,13 +37,15 @@ const RULE_NAMES := {
 
 ## Marker height and facing arrow length, metres.
 @export var post_height := 1.8
-@export var tick_length := 0.8
+@export var tick_length := 1.2
 ## Segments of a control point ring and a spawn disc.
 @export var ring_segments := 32
 ## Width of the thick strokes (posts, rings, box edges), metres.
 @export var line_width := 0.09
 ## Radius of a spawn's footprint disc, metres.
 @export var spawn_radius := 0.6
+## Half-size of an entity's diamond, metres.
+@export var entity_size := 0.5
 ## Alpha of the translucent fills (discs, volume faces).
 @export var fill_alpha := 0.22
 ## Draw a label over every item.
@@ -54,6 +58,8 @@ const RULE_NAMES := {
 @export var label_lift_px := 10.0
 ## Label outline width, label pixels.
 @export var label_outline := 12
+## Smallest gap between two stacked labels, screen pixels.
+@export var label_gap_px := 8.0
 ## How often overlapping labels are stacked apart while the camera moves; 0 = never.
 @export var spread_hz := 10.0
 
@@ -187,7 +193,7 @@ func spread_labels(cam: Camera3D) -> int:
 			guard += 1
 			for o in placed:
 				if o.intersects(r):
-					var step := r.end.y - o.position.y + 2.0
+					var step := r.end.y - o.position.y + label_gap_px
 					r.position.y -= step
 					lift += step
 					hit = true
@@ -221,10 +227,11 @@ func rebuild(doc: GSSpawnWorldDoc, check: Dictionary = {}) -> void:
 		_ring(p + Vector3.UP * 0.04, spawn_radius, team, line_width)
 		if sel:
 			_ring(p + Vector3.UP * 0.05, spawn_radius + 0.25, SELECT_COLOR, line_width * 1.2)
-		_post(p, post_height, c, line_width * 1.6)
+		_post(p, post_height, c, line_width * 2.4)
 		var r := deg_to_rad(float(it.get("yaw", 0.0)))
-		_arrow(p + Vector3.UP * 0.06, Vector3(-sin(r), 0.0, -cos(r)), spawn_radius + tick_length, c)
-		_label(p + Vector3.UP * post_height, label_of("spawns", key, it, doc), bad.get(key), c, sel)
+		_arrow(p + Vector3.UP * 0.07, Vector3(-sin(r), 0.0, -cos(r)), spawn_radius + tick_length, ARROW_COLOR.darkened(0.5) if bool(it.get("disabled", false)) else ARROW_COLOR)
+		# the label wears the team colour; the post says good or flagged
+		_label(p + Vector3.UP * post_height, label_of("spawns", key, it, doc), bad.get(key), team, sel)
 	for key in doc.keys("control_points"):
 		var it := doc.item("control_points", key)
 		var p := GSSpawnWorldDoc.position_of("control_points", it)
@@ -254,10 +261,10 @@ func rebuild(doc: GSSpawnWorldDoc, check: Dictionary = {}) -> void:
 		var p := GSSpawnWorldDoc.position_of("entities", it)
 		var sel := key == selected
 		var c := BAD_COLOR if bad.has(key) else ENTITY_COLOR
-		_diamond(p, 0.25, c)
+		_diamond(p, entity_size, c)
 		if sel:
-			_ring(p + Vector3.UP * 0.02, 0.6, SELECT_COLOR, line_width * 1.2)
-		_label(p + Vector3.UP * 0.25, label_of("entities", key, it, doc), bad.get(key), c, sel)
+			_ring(p + Vector3.UP * 0.02, entity_size + 0.4, SELECT_COLOR, line_width * 1.2)
+		_label(p + Vector3.UP * entity_size, label_of("entities", key, it, doc), bad.get(key), c, sel)
 	for f: Variant in check.get("findings", []) as Array:
 		var finding := f as Dictionary
 		if str(finding.get("rule", "")) != "enemy_sight":
@@ -265,8 +272,9 @@ func rebuild(doc: GSSpawnWorldDoc, check: Dictionary = {}) -> void:
 		var other := str(finding.get("other", ""))
 		if doc.index_of("spawns", other) >= 0:
 			var to := GSSpawnWorldDoc.position_of("spawns", doc.item("spawns", other))
-			var up := Vector3.UP * 1.2
-			_stroke((finding["at"] as Vector3) + up, to + up, BAD_COLOR, line_width * 0.6)
+			# on the ground, disc to disc, so it joins the two spawns and nothing at post height
+			var up := Vector3.UP * 0.08
+			_stroke((finding["at"] as Vector3) + up, to + up, BAD_COLOR, line_width * 1.4)
 	_commit(_fill_v, _fill_c, Mesh.PRIMITIVE_TRIANGLES, _fill_mat)
 	_commit(_solid_v, _solid_c, Mesh.PRIMITIVE_TRIANGLES, _solid_mat)
 	_commit(_line_v, _line_c, Mesh.PRIMITIVE_LINES, _line_mat)
@@ -385,11 +393,11 @@ func _ring(p: Vector3, radius: float, c: Color, width: float) -> void:
 ## A flat arrow on the ground from [param p] along [param dir] (unit, horizontal).
 func _arrow(p: Vector3, dir: Vector3, length: float, c: Color) -> void:
 	var side := dir.cross(Vector3.UP).normalized()
-	var w := line_width * 1.5
-	var neck := p + dir * (length - 0.3)
+	var w := line_width * 1.2
+	var neck := p + dir * (length - 0.45)
 	var tip := p + dir * length
 	_quad(p - side * w, p + side * w, neck + side * w, neck - side * w, c, false)
-	_tri(neck - side * 0.25, neck + side * 0.25, tip, c, false)
+	_tri(neck - side * 0.35, neck + side * 0.35, tip, c, false)
 	_line(p, tip, c)
 
 
