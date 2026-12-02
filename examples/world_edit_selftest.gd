@@ -8,7 +8,7 @@ extends Node
 ## godot --headless --path . res://examples/world_edit_selftest.tscn
 ## [/codeblock]
 
-const CHECKS := 62
+const CHECKS := 64
 
 var _passed := 0
 var _failed := 0
@@ -345,6 +345,24 @@ func _view() -> void:
 	view.set_screen_exclude([])
 	view.spread_labels(cam)
 	_check(pinned and far.text == base, "a label whose item is behind a panel is pinned beside it with an arrow, and loses the arrow when clear (%s)" % far.text)
+	# a panel over the post top but not the foot (the item shows below it): the label goes under the gizmo, no arrow
+	var foot_w: Vector3 = far.get_meta(&"gs_foot")
+	var foot := cam.unproject_position(foot_w)
+	view.set_screen_exclude([Rect2(anchor.x - 4.0, -1e5, 1e5, 1e5 + (anchor.y + foot.y) * 0.5)])
+	view.spread_labels(cam)
+	_check(far.visible and far.text == base and far.offset.y < 0.0, "a label whose post top is behind a panel but whose foot shows goes under its gizmo (%s, %s)" % [far.text, str(far.offset)])
 	view.set_screen_exclude([])
+	# a label crossing another item's gizmo moves off it
+	var near := GSSpawnWorldDoc.new()
+	near.open({"format": GSSpawnWorldDoc.WORLD_FORMAT, "map": "near", "spawns": [{"at": [-1.5, 0.0, 4.0], "team": "red", "yaw": 0.0}],
+		"control_points": [{"id": 1, "index": 1, "name": "A", "position": [0.0, 0.0, 0.0], "radius": 3.6576}], "volumes": [], "entities": []}, "near")
+	view.rebuild(near)
+	view.spread_labels(cam)
+	var spawn_label: Label3D = null
+	for l in view.get_child(1).get_children():
+		if not l.is_queued_for_deletion() and (l as Label3D).text.begins_with("spawn"):
+			spawn_label = l as Label3D
+	_check(spawn_label != null and spawn_label.visible and spawn_label.offset != Vector2(0.0, view.label_lift_px),
+		"a label crossing another item's gizmo moves off it (%s)" % (str(spawn_label.offset) if spawn_label else "no label"))
 	cam.queue_free()
 	view.queue_free()

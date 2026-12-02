@@ -165,10 +165,12 @@ static func label_of(list: String, key: String, it: Dictionary, doc: GSSpawnWorl
 
 
 ## Stacks labels that overlap on [param cam]'s screen: nearest first keeps its place, each later one
-## moves up just clear of those already placed. One that runs into a [method set_screen_exclude] rect
-## slides left until it clears it, as long as it still touches its anchor; one whose anchor is under
-## the rect (a gizmo behind a side panel) is pinned just left of it, pointing right with [constant PIN_MARK].
-## One that still overlaps a rect is hidden. Returns how many labels moved.
+## moves up just clear of those already placed, and off any other item's gizmo (sideways while it
+## still touches its anchor, else up). One that runs into a [method set_screen_exclude] rect slides
+## left until it clears it, as long as it still touches its anchor. One whose post top is under the
+## rect while the item's foot is not goes just below the gizmo; one whose whole item is under the rect
+## is pinned just left of it at the foot's height, pointing right with [constant PIN_MARK]. One that
+## still overlaps a rect is hidden. Returns how many labels moved.
 func spread_labels(cam: Camera3D) -> int:
 	var vp := cam.get_viewport()
 	if vp == null:
@@ -180,6 +182,7 @@ func spread_labels(cam: Camera3D) -> int:
 		k = vp_h / (2.0 * tan(deg_to_rad(cam.fov) * 0.5))
 	var placed: Array[Rect2] = []
 	var items: Array = []
+	var gizmos: Array = [] # [label, screen rect] of every gizmo in front of the camera
 	for child in _labels_root.get_children():
 		var l := child as Label3D
 		if l == null or l.is_queued_for_deletion():
@@ -187,6 +190,10 @@ func spread_labels(cam: Camera3D) -> int:
 		l.offset = Vector2(0.0, label_lift_px)
 		l.text = str(l.get_meta(&"gs_label_text", l.text))
 		l.visible = true
+		var box: AABB = l.get_meta(&"gs_gizmo", AABB())
+		var g := _screen_box(cam, box)
+		if g.has_area():
+			gizmos.append([l, g])
 		if cam.is_position_behind(l.global_position):
 			continue
 		items.append([cam.global_position.distance_squared_to(l.global_position), l])
@@ -196,6 +203,14 @@ func spread_labels(cam: Camera3D) -> int:
 		var l := row[1] as Label3D
 		var px := l.pixel_size * k
 		var at := cam.unproject_position(l.global_position)
+		var foot := at
+		var foot_w: Vector3 = l.get_meta(&"gs_foot", l.global_position)
+		if not cam.is_position_behind(foot_w):
+			foot = cam.unproject_position(foot_w)
+		var own := Rect2()
+		for gr: Array in gizmos:
+			if gr[0] == l:
+				own = gr[1]
 		var lines := l.text.split("\n")
 		var widest := 0
 		for line in lines:
@@ -204,18 +219,25 @@ func spread_labels(cam: Camera3D) -> int:
 		var h := float(lines.size()) * float(l.font_size) * 1.2 * px + 4.0
 		var bottom := at.y - label_lift_px * px
 		var r := Rect2(at.x - w * 0.5, bottom - h, w, h)
-		var slide := 0.0
+		var start := r
+		var anchor_x := at.x
+		var pinned := false
 		var pin := _pin_left(r, at.x)
-		if is_finite(pin):
+		if is_finite(pin) and not _covered(foot):
+			# the post top is behind the panel but the item shows: the label goes under its gizmo
+			anchor_x = foot.x
+			r.position = Vector2(foot.x - w * 0.5, (own.end.y if own.has_area() else foot.y) + label_gap_px)
+			r.position.x -= _slide_clear(r, anchor_x)
+		elif is_finite(pin):
 			l.set_meta(&"gs_label_text", l.text)
 			l.text += PIN_MARK
 			var extra := float(PIN_MARK.length()) * float(l.font_size) * 0.55 * px
 			r = r.grow_individual(extra * 0.5, 0.0, extra * 0.5, 0.0)
-			slide = r.end.x - pin
+			r.position.x -= r.end.x - pin
+			r.position.y = foot.y - h * 0.5
+			pinned = true
 		else:
-			slide = _slide_clear(r, at.x)
-		r.position.x -= slide
-		var lift := 0.0
+			r.position.x -= _slide_clear(r, at.x)
 		var guard := 0
 		var hit := true
 		while hit and guard < 16:
@@ -223,22 +245,55 @@ func spread_labels(cam: Camera3D) -> int:
 			guard += 1
 			for o in placed:
 				if o.intersects(r):
-					var step := r.end.y - o.position.y + label_gap_px
-					r.position.y -= step
-					lift += step
+					r.position.y -= r.end.y - o.position.y + label_gap_px
 					hit = true
 					break
+			if hit:
+				continue
+			for gr: Array in gizmos:
+				var g: Rect2 = gr[1]
+				if gr[0] == l or not g.intersects(r):
+					continue
+				var side := r
+				if g.get_center().x >= anchor_x:
+					side.position.x = g.position.x - label_gap_px - r.size.x
+				else:
+					side.position.x = g.end.x + label_gap_px
+				if not pinned and side.end.x >= anchor_x - label_gap_px and side.position.x <= anchor_x + label_gap_px and not _excluded(side):
+					r = side
+				else:
+					r.position.y -= r.end.y - g.position.y + label_gap_px
+				hit = true
+				break
 		if _excluded(r):
 			l.visible = false
 			continue
 		placed.append(r)
-		if slide > 0.0:
-			l.offset.x = -slide / maxf(px, 1e-6)
-		if lift > 0.0:
-			l.offset.y = label_lift_px + lift / maxf(px, 1e-6)
-		if lift > 0.0 or slide > 0.0:
+		if r != start or pinned:
+			l.offset = Vector2((r.get_center().x - at.x) / maxf(px, 1e-6), (at.y - r.end.y) / maxf(px, 1e-6))
 			moved += 1
 	return moved
+
+
+## [param box]'s screen bounds on [param cam]; empty when it is empty or any corner is behind the camera.
+static func _screen_box(cam: Camera3D, box: AABB) -> Rect2:
+	if box.size == Vector3.ZERO:
+		return Rect2()
+	var out := Rect2()
+	for i in 8:
+		var corner := box.get_endpoint(i)
+		if cam.is_position_behind(corner):
+			return Rect2()
+		var p := cam.unproject_position(corner)
+		out = Rect2(p, Vector2.ZERO) if i == 0 else out.expand(p)
+	return out
+
+
+func _covered(p: Vector2) -> bool:
+	for e in _exclude:
+		if e.has_point(p):
+			return true
+	return false
 
 
 ## How far left [param r] must move to clear every exclude rect it runs into, its right edge ending
@@ -294,7 +349,9 @@ func rebuild(doc: GSSpawnWorldDoc, check: Dictionary = {}) -> void:
 		var r := deg_to_rad(float(it.get("yaw", 0.0)))
 		_arrow(p + Vector3.UP * 0.07, Vector3(-sin(r), 0.0, -cos(r)), spawn_radius + tick_length, ARROW_COLOR.darkened(0.5) if bool(it.get("disabled", false)) else ARROW_COLOR)
 		# the label wears the team colour; the post says good or flagged
-		_label(p + Vector3.UP * post_height, label_of("spawns", key, it, doc), bad.get(key), team, sel)
+		var box := AABB(p - Vector3(spawn_radius, 0.0, spawn_radius), Vector3(spawn_radius * 2.0, post_height, spawn_radius * 2.0))
+		box = box.expand(p + Vector3(-sin(r), 0.0, -cos(r)) * (spawn_radius + tick_length))
+		_label(p + Vector3.UP * post_height, label_of("spawns", key, it, doc), bad.get(key), team, sel, box, p)
 	for key in doc.keys("control_points"):
 		var it := doc.item("control_points", key)
 		var p := GSSpawnWorldDoc.position_of("control_points", it)
@@ -307,7 +364,9 @@ func rebuild(doc: GSSpawnWorldDoc, check: Dictionary = {}) -> void:
 		if sel:
 			_ring(p + Vector3.UP * 0.06, radius + 0.3, SELECT_COLOR, line_width * 1.2)
 		_diamond(p + Vector3.UP * post_height * 1.5, 0.3, c)
-		_label(p + Vector3.UP * (post_height * 1.5 + 0.3), label_of("control_points", key, it, doc), bad.get(key), c, sel)
+		var top := post_height * 1.5 + 0.3
+		_label(p + Vector3.UP * top, label_of("control_points", key, it, doc), bad.get(key), c, sel,
+			AABB(p - Vector3(radius, 0.0, radius), Vector3(radius * 2.0, top, radius * 2.0)), p)
 	for key in doc.keys("volumes"):
 		var it := doc.item("volumes", key)
 		var box := GSSpawnWorldDoc.bounds_of(it)
@@ -327,7 +386,8 @@ func rebuild(doc: GSSpawnWorldDoc, check: Dictionary = {}) -> void:
 		_diamond(p, entity_size, c)
 		if sel:
 			_ring(p + Vector3.UP * 0.02, entity_size + 0.4, SELECT_COLOR, line_width * 1.2)
-		_label(p + Vector3.UP * entity_size, label_of("entities", key, it, doc), bad.get(key), c, sel)
+		_label(p + Vector3.UP * entity_size, label_of("entities", key, it, doc), bad.get(key), c, sel,
+			AABB(p - Vector3.ONE * entity_size, Vector3.ONE * entity_size * 2.0), p)
 	for f: Variant in check.get("findings", []) as Array:
 		var finding := f as Dictionary
 		if str(finding.get("rule", "")) != "enemy_sight":
@@ -357,10 +417,14 @@ func _commit(v: PackedVector3Array, c: PackedColorArray, primitive: Mesh.Primiti
 	_mesh.surface_set_material(_mesh.get_surface_count() - 1, mat)
 
 
-func _label(at: Vector3, text: String, rules: Variant, c: Color, sel: bool) -> void:
+## [param gizmo] is the item's drawn shape (other labels keep off it; empty for a see-through volume),
+## [param foot] its ground point (where a label goes when the post top is behind a panel).
+func _label(at: Vector3, text: String, rules: Variant, c: Color, sel: bool, gizmo := AABB(), foot := at) -> void:
 	if not labels:
 		return
 	var l := Label3D.new()
+	l.set_meta(&"gs_gizmo", gizmo)
+	l.set_meta(&"gs_foot", foot)
 	var bits := PackedStringArray()
 	# the selected item's label lists its failed rules; the others stay one line so neighbours do not overlap
 	if sel and (rules is Array or rules is PackedStringArray):
