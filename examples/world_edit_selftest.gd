@@ -8,7 +8,7 @@ extends Node
 ## godot --headless --path . res://examples/world_edit_selftest.tscn
 ## [/codeblock]
 
-const CHECKS := 61
+const CHECKS := 62
 
 var _passed := 0
 var _failed := 0
@@ -337,6 +337,14 @@ func _view() -> void:
 	view.set_screen_exclude([Rect2(anchor.x + 2.0, -1e5, 1e5, 2e5)])
 	view.spread_labels(cam)
 	_check(far.visible and far.offset.x < 0.0, "a label running into a panel slides left of it instead of hiding (offset %s)" % str(far.offset))
+	# a panel covering the anchor itself (the gizmo is behind it): the label is pinned left of it, pointing right
+	var base := far.text
+	view.set_screen_exclude([Rect2(anchor.x - 4.0, -1e5, 1e5, 2e5)])
+	view.spread_labels(cam)
+	var pinned := far.visible and far.offset.x < 0.0 and far.text == base + view.PIN_MARK
+	view.set_screen_exclude([])
+	view.spread_labels(cam)
+	_check(pinned and far.text == base, "a label whose item is behind a panel is pinned beside it with an arrow, and loses the arrow when clear (%s)" % far.text)
 	view.set_screen_exclude([])
 	cam.queue_free()
 	view.queue_free()

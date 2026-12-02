@@ -25,6 +25,8 @@ const ENTITY_COLOR := Color(0.75, 0.6, 1.0)
 const SELECT_COLOR := Color(1.0, 1.0, 1.0)
 ## A spawn's facing arrow: orange, apart from every team, state and point colour.
 const ARROW_COLOR := Color(1.0, 0.55, 0.1)
+## Added to a label pinned beside an exclude rect: its item is behind the rect, to the right.
+const PIN_MARK := " \u2192"
 ## Readable names of [GSSpawnWorldCheck]'s rule ids, for [method rule_name].
 const RULE_NAMES := {
 	"few": "too few spawns", "team_short": "team short of spawns", "clustered": "spawns too close",
@@ -164,8 +166,9 @@ static func label_of(list: String, key: String, it: Dictionary, doc: GSSpawnWorl
 
 ## Stacks labels that overlap on [param cam]'s screen: nearest first keeps its place, each later one
 ## moves up just clear of those already placed. One that runs into a [method set_screen_exclude] rect
-## slides left until it clears it, as long as it still touches its anchor; one that cannot is hidden.
-## Returns how many labels moved.
+## slides left until it clears it, as long as it still touches its anchor; one whose anchor is under
+## the rect (a gizmo behind a side panel) is pinned just left of it, pointing right with [constant PIN_MARK].
+## One that still overlaps a rect is hidden. Returns how many labels moved.
 func spread_labels(cam: Camera3D) -> int:
 	var vp := cam.get_viewport()
 	if vp == null:
@@ -182,6 +185,7 @@ func spread_labels(cam: Camera3D) -> int:
 		if l == null or l.is_queued_for_deletion():
 			continue
 		l.offset = Vector2(0.0, label_lift_px)
+		l.text = str(l.get_meta(&"gs_label_text", l.text))
 		l.visible = true
 		if cam.is_position_behind(l.global_position):
 			continue
@@ -200,7 +204,16 @@ func spread_labels(cam: Camera3D) -> int:
 		var h := float(lines.size()) * float(l.font_size) * 1.2 * px + 4.0
 		var bottom := at.y - label_lift_px * px
 		var r := Rect2(at.x - w * 0.5, bottom - h, w, h)
-		var slide := _slide_clear(r, at.x)
+		var slide := 0.0
+		var pin := _pin_left(r, at.x)
+		if is_finite(pin):
+			l.set_meta(&"gs_label_text", l.text)
+			l.text += PIN_MARK
+			var extra := float(PIN_MARK.length()) * float(l.font_size) * 0.55 * px
+			r = r.grow_individual(extra * 0.5, 0.0, extra * 0.5, 0.0)
+			slide = r.end.x - pin
+		else:
+			slide = _slide_clear(r, at.x)
 		r.position.x -= slide
 		var lift := 0.0
 		var guard := 0
@@ -238,6 +251,16 @@ func _slide_clear(r: Rect2, anchor_x: float) -> float:
 	return slide if r.end.x - slide >= anchor_x - label_gap_px else 0.0
 
 
+## Where [param r]'s right edge must end when its anchor ([param anchor_x]) is under an exclude rect
+## it runs into: just left of that rect. INF when no rect covers the anchor, or the label would
+## then leave the screen's left edge.
+func _pin_left(r: Rect2, anchor_x: float) -> float:
+	for e in _exclude:
+		if e.intersects(r) and anchor_x >= e.position.x and anchor_x <= e.end.x and e.position.x - label_gap_px - r.size.x * 1.5 >= 0.0:
+			return e.position.x - label_gap_px
+	return INF
+
+
 func _excluded(r: Rect2) -> bool:
 	for e in _exclude:
 		if e.intersects(r):
@@ -264,7 +287,7 @@ func rebuild(doc: GSSpawnWorldDoc, check: Dictionary = {}) -> void:
 			c = c.darkened(0.6)
 			team = team.darkened(0.6)
 		_disc(p + Vector3.UP * 0.03, spawn_radius, team)
-		_ring(p + Vector3.UP * 0.04, spawn_radius, team, line_width * 1.6)
+		_ring(p + Vector3.UP * 0.04, spawn_radius, team, line_width * 2.6)
 		if sel:
 			_ring(p + Vector3.UP * 0.05, spawn_radius + 0.25, SELECT_COLOR, line_width * 1.2)
 		_post(p, post_height, c, line_width * 3.2)
