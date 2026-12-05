@@ -270,7 +270,8 @@ func choose_from(from: Array[GSSpawnSite], request: GSSpawnRequest) -> GSResult:
 		choice.reason = why
 
 	if choice.fell_back:
-		GSLog.warn(CHANNEL, "spawning against the rules", {"key": request.key, "why": why, "sites": from.size()})
+		# A crowded map with every site in an enemy's sight has no better spawn: the choice records fell_back, so this is a debug line, not a warning.
+		GSLog.debug(CHANNEL, "spawning against the rules", {"key": request.key, "why": why, "sites": from.size()})
 
 	choice.considered = from.size()
 	choice.allowed = allowed.size()
