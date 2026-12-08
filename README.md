@@ -4,10 +4,27 @@ Decides where players, NPCs and props enter the world, and why that place rather
 
 GameSpice addon, MIT licence, built with Claude Code. Its headless tests are `examples/spawn_selftest.tscn` and `examples/entity_spawner_selftest.tscn`. The games in [Zee's Games](https://zeesgames.com) are built on GameSpice and run on live servers, so spawn choices here are made in real matches. Bug reports go to the [issue tracker](https://github.com/gamespice-platform/spawn/issues).
 
-## Install
+## What it does
+
+| Feature | State |
+| --- | --- |
+| Spawn areas in 3D and 2D that hold many spawns (`GSSpawnArea3D`, `GSSpawnArea2D`) | Works |
+| Selectors: `random`, `safest`, `furthest`, `round_robin`, `nearest_friend`, `first` | Works |
+| Conditions: `MinimumEnemyDistance`, `OutOfSight`, `NotOccupied`, `MetaEquals`, or your own | Works |
+| Fall back to a spawn when nothing passes, with `fell_back` set and a reason | Works |
+| Respawn timers: `queue_respawn`, `take_due`, `wave_respawn` | Works |
+| Safe zones (`protects_key`) | Works, your damage code enforces it |
+| Entity spawner for NPCs and props | Works |
+
+## Install / Getting started
 
 1. Get [Godot 4.7](https://godotengine.org/download).
 2. Either use [GameSpice Bootstrap](https://github.com/gamespice-platform/bootstrap), which clones every project and links the addons, or copy `addons/gs_spawn/` and [GameSpice Core](https://github.com/gamespice-platform/core)'s `addons/gs_core/` into your project and enable both in *Project > Project Settings > Plugins*.
+
+```bash
+git clone https://github.com/gamespice-platform/spawn
+cp -r spawn/addons/gs_spawn your-project/addons/   # then enable the plugin; copy gs_core too
+```
 
 ## Use
 
@@ -88,6 +105,14 @@ GameSpice Match has its own simpler `GSSpawnPoint` and `GSSpawnSelector` (one po
 ## Testing
 
 Import the project once, then run the self-test scene in `examples/` headless with Godot.
+
+## Documentation
+
+- [`docs/design.md`](docs/design.md): GameSpice Spawn design.
+- [`docs/entity-spawner.md`](docs/entity-spawner.md): GSEntitySpawner: spawn anything from a profile.
+- [`docs/ingame-editor.md`](docs/ingame-editor.md): In-game map editor.
+- [`docs/map-data-tools.md`](docs/map-data-tools.md): Map data tools: spawns, stragglers, soak tests and sharing.
+- [`docs/world-edit.md`](docs/world-edit.md): world-edit.md.
 
 ## Used by
 
