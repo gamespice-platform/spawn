@@ -2,6 +2,15 @@ class_name GSSpawnScoring
 extends RefCounted
 ## The pure half of site choice: scoring, tie-breaking and the scatter draw. [GSSpawnDirector] keeps the state and passes it in.
 
+## Whether the scatter weights and the draw run in GameSpice Sim where its library has them: the same picks as the script's loops.
+static var native := true
+static var _kernel: Object = _find_kernel()
+
+
+static func _find_kernel() -> Object:
+	return ClassDB.instantiate(&"GSSimSpawnPick") if ClassDB.class_exists(&"GSSimSpawnPick") and ClassDB.class_has_method(&"GSSimSpawnPick", &"scatter_field") else null
+
+
 ## Random over every site by weight, damped near recent picks and living enemies.
 ##
 ## Priority is ignored on purpose: a "preferred" start is what put every bot in the default area. Sight is tested on the drawn site only, so the cost is a few rays, not sites times enemies. With probability [member GSSpawnRules.scatter_seen_factor] a pick ignores sight; otherwise a seen site is struck off and the draw repeats, up to [member GSSpawnRules.scatter_draws] sights (0 = until the pool is spent).
@@ -22,30 +31,13 @@ static func pick_scatter(
 	var recent_pts := _packed(recent)
 	var tick: int = int(context.get("tick", 0))
 	var tick_rate: int = int(context.get("tick_rate", 0))
-	var weights := PackedFloat64Array()
-	var total := 0.0
-	var gap := rules.scatter_min_gap
-
-	# Loosen the gap, never drop enemies: a gap that vetoes every site (a small map, many recent picks) is halved until something is left.
-	while true:
-		weights.clear()
-		total = 0.0
-
-		for site in pool:
-			var w := maxf(site.weight, 0.0)
-
-			if w > 0.0:
-				w *= _damping(rules, recent_pts, site.position, enemy_pts, gap)
-				w *= _rest_factor(rules, site, tick, tick_rate)
-
-			weights.append(w)
-			total += w
-
-		if total > 0.0 or gap <= 0.0:
-			break
-
-		gap = gap * 0.5 if gap > 0.05 else 0.0
-		info["relaxed_gap"] = gap
+	var kernel: Object = _kernel if native else null
+	# A weight per site, then their sum, then the gap they were loosened to (-1 when they were not).
+	var weights := _field_native(kernel, rules, pool, recent_pts, enemy_pts, tick, tick_rate) if kernel != null else _field(rules, pool, recent_pts, enemy_pts, tick, tick_rate)
+	var count := pool.size()
+	info["relaxed_gap"] = weights[count + 1]
+	var total: float = weights[count]
+	weights.resize(count)
 
 	if total <= 0.0:
 		return null
@@ -66,17 +58,7 @@ static func pick_scatter(
 
 	while total > 1e-12 and (rules.scatter_draws <= 0 or draws < rules.scatter_draws):
 		var roll := rng.randf() * total
-		var idx := -1
-
-		for i in weights.size():
-			if weights[i] <= 0.0:
-				continue
-
-			idx = i
-			roll -= weights[i]
-
-			if roll <= 0.0:
-				break
+		var idx: int = kernel.call(&"draw_site", weights, roll) if kernel != null else _draw_site(weights, roll)
 
 		if idx < 0:
 			break
@@ -123,6 +105,75 @@ static func pick_scatter(
 			break
 
 	return pool[last]
+
+
+static func _field(rules: GSSpawnRules, pool: Array[GSSpawnSite], recent_pts: PackedVector3Array, enemy_pts: PackedVector3Array, tick: int, tick_rate: int) -> PackedFloat64Array:
+	var weights := PackedFloat64Array()
+	var total := 0.0
+	var gap := rules.scatter_min_gap
+	var relaxed := -1.0
+
+	# Loosen the gap, never drop enemies: a gap that vetoes every site (a small map, many recent picks) is halved until something is left.
+	while true:
+		weights.clear()
+		total = 0.0
+
+		for site in pool:
+			var w := maxf(site.weight, 0.0)
+
+			if w > 0.0:
+				w *= _damping(rules, recent_pts, site.position, enemy_pts, gap)
+				w *= _rest_factor(rules, site, tick, tick_rate)
+
+			weights.append(w)
+			total += w
+
+		if total > 0.0 or gap <= 0.0:
+			break
+
+		gap = gap * 0.5 if gap > 0.05 else 0.0
+		relaxed = gap
+
+	weights.append(total)
+	weights.append(relaxed)
+	return weights
+
+
+## [method _field] in GameSpice Sim: the sites are packed once and the loops run there.
+static func _field_native(kernel: Object, rules: GSSpawnRules, pool: Array[GSSpawnSite], recent_pts: PackedVector3Array, enemy_pts: PackedVector3Array, tick: int, tick_rate: int) -> PackedFloat64Array:
+	var count := pool.size()
+	var at := PackedVector3Array()
+	var own := PackedFloat64Array()
+	var used := PackedInt64Array()
+	at.resize(count)
+	own.resize(count)
+	used.resize(count)
+
+	for i in count:
+		var site := pool[i]
+		at[i] = site.position
+		own[i] = site.weight
+		used[i] = site.last_used_tick
+
+	var numbers := PackedFloat64Array([rules.scatter_min_gap, rules.scatter_radius, rules.scatter_enemy_radius, rules.scatter_rest_sec, rules.scatter_rest_floor])  # perf-lint: allow alloc five rule numbers, once per spawn
+	return kernel.call(&"scatter_field", at, own, used, recent_pts, enemy_pts, numbers, tick, tick_rate)  # perf-lint: allow dynamic_call gs-sim is optional and reached by name, once per spawn
+
+
+## The site [param roll] is spent on, or the last with weight; -1 when none weighs anything.
+static func _draw_site(weights: PackedFloat64Array, roll: float) -> int:
+	var idx := -1
+
+	for i in weights.size():
+		if weights[i] <= 0.0:
+			continue
+
+		idx = i
+		roll -= weights[i]
+
+		if roll <= 0.0:
+			break
+
+	return idx
 
 
 ## Weight ramp by time since the site was last used: 1 after [member GSSpawnRules.scatter_rest_sec], [member GSSpawnRules.scatter_rest_floor] at once. Off without a tick rate or with rest 0.

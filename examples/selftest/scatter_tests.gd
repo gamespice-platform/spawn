@@ -59,6 +59,7 @@ func _test_scatter() -> void:
 	_test_scatter_batches(rules)
 	_test_scatter_enemies(rules)
 	_test_scatter_sight(rules)
+	_test_scatter_native()
 
 
 func _test_scatter_batches(rules: GSSpawnRules) -> void:
@@ -446,3 +447,52 @@ func _test_overrides() -> void:
 	_check(got.id == &"new_1" and got.position == Vector3(7.0, 0.0, 9.0) and got.weight == 2.0 and got.tags == PackedStringArray(["mid"]), "the loaded point keeps its position, weight and tags")
 	_check(d.load_overrides(fresh, "no_such_map").ok and d.sites().size() == 2, "a map with no overrides changes nothing")
 	DirAccess.remove_absolute(tmp)
+
+
+## The same request picks the same place, with the same report, from the script and from GameSpice Sim. Without the library both sides are the script.
+func _test_scatter_native() -> void:
+	var was := GSSpawnScoring.native
+	var same := 0
+	const ROUNDS := 200
+
+	for round_no in ROUNDS:
+		var found: Array = []
+
+		for on: bool in [false, true]:
+			GSSpawnScoring.native = on
+			found.append(_scatter_once(round_no))
+
+		same += 1 if found[0] == found[1] else 0
+
+	GSSpawnScoring.native = was
+	_check(same == ROUNDS, "GameSpice Sim's scatter pick is the script's (%d of %d)" % [same, ROUNDS])
+
+
+## One pick over a seeded field: [site index, scatter_info, the generator's state after it].
+func _scatter_once(round_no: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9000 + round_no
+	var rules := GSSpawnRules.new()
+	rules.scatter_min_gap = [0.0, 2.0, 60.0][round_no % 3]
+	var pool: Array[GSSpawnSite] = []
+	var recent: Array[Vector3] = []
+	var enemies: Array[Vector3] = []
+
+	for i in 24:
+		var site := GSSpawnSite.new()
+		site.id = StringName("s%d" % i)
+		site.position = Vector3(rng.randf_range(-40.0, 40.0), rng.randf_range(0.0, 6.0), rng.randf_range(-40.0, 40.0))
+		site.weight = rng.randf_range(-0.2, 2.0)
+		site.last_used_tick = rng.randi_range(0, 1200)
+		pool.append(site)
+
+	for i in 6:
+		recent.append(pool[rng.randi_range(0, 23)].position)
+		enemies.append(Vector3(rng.randf_range(-40.0, 40.0), 0.0, rng.randf_range(-40.0, 40.0)))
+
+	var context := {
+		"enemies": enemies, "tick": 1200, "tick_rate": 64,
+		"can_see": func(from: Vector3, to: Vector3) -> bool: return from.distance_to(to) < 30.0,
+	}
+	var picked := GSSpawnScoring.pick_scatter(rules, recent, pool, context, rng)
+	return [pool.find(picked), context["scatter_info"], rng.state]
