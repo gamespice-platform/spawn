@@ -1,17 +1,9 @@
 class_name GSSpawnCheckView
 extends Node3D
 
-## Draws a [GSSpawnWorldDoc] and a [GSSpawnWorldCheck] result as bold, labelled gizmos that read at
-## 1080p: each spawn a team-tinted disc with a thick post (green good, magenta flagged), an orange
-## ground arrow for its facing and a label in its team colour, each control point a filled ring of its radius and a tall post, each volume
-## a tinted box, each entity a diamond, and a ground line between every pair of spawns that see each other.
-## Every item carries a one-line billboard label from [method label_of], bottom-aligned a few pixels
-## above its marker so no pole or edge crosses it; the selected one is larger, keeps its colour and lists its failed
-## rules, and its marker keeps its colours under a white ring. One [ArrayMesh] (translucent fills,
-## see-through solids, thin lines) and a pool of [Label3D], rebuilt only by [method rebuild] (on an
-## edit or a new check). Labels that would overlap on screen are stacked apart by
-## [method spread_labels], which runs at most [member spread_hz] times a second and only when the
-## camera has moved.
+## Draws a [GSSpawnWorldDoc] and its [GSSpawnWorldCheck] result as bold labelled gizmos readable at 1080p: spawns a team-tinted disc and post (green good, magenta flagged) with an orange facing arrow, control points a filled radius ring and post, volumes tinted boxes, entities diamonds, a line between spawns that see each other.
+## Each has a one-line billboard label ([method label_of]) just above its marker; the selected one is larger, keeps its colour, lists failed rules and wears a white ring. One [ArrayMesh] (fills, solids, lines) and a [Label3D] pool, rebuilt only by [method rebuild].
+## [method spread_labels] stacks overlapping labels, at most [member spread_hz] times a second and only after the camera moves.
 
 const OK_COLOR := Color(0.25, 0.9, 0.35)
 ## Magenta, so a flagged red-team spawn is never mistaken for its team colour.
@@ -170,13 +162,9 @@ static func label_of(list: String, key: String, it: Dictionary, doc: GSSpawnWorl
 	return key
 
 
-## Stacks labels that overlap on [param cam]'s screen: nearest first keeps its place, each later one
-## moves up just clear of those already placed, and off any other item's gizmo (sideways while it
-## still touches its anchor, else up). One that runs into a [method set_screen_exclude] rect slides
-## left until it clears it, as long as it still touches its anchor. One whose post top is under the
-## rect while the item's foot is not goes just below the gizmo; one whose whole item is under the rect
-## is pinned just left of it at the foot's height, pointing right with [constant PIN_MARK]. One that
-## still overlaps a rect is hidden. Returns how many labels moved.
+## Stacks overlapping labels on [param cam]'s screen: nearest keeps its place, later ones move up clear of them and off other gizmos (sideways while still touching the anchor). Into a [method set_screen_exclude] rect, a label slides left while touching its anchor.
+## A post top under the rect with the foot clear puts it below the gizmo; a whole item under it is pinned left of the rect at foot height, pointing right ([constant PIN_MARK]).
+## One still overlapping a rect is hidden. Returns how many labels moved.
 func spread_labels(cam: Camera3D) -> int:
 	var vp := cam.get_viewport()
 	if vp == null:

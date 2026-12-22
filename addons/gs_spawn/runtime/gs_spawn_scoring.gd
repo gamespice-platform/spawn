@@ -11,11 +11,9 @@ static func _find_kernel() -> Object:
 	return ClassDB.instantiate(&"GSSimSpawnPick") if ClassDB.class_exists(&"GSSimSpawnPick") and ClassDB.class_has_method(&"GSSimSpawnPick", &"scatter_field") else null
 
 
-## Random over every site by weight, damped near recent picks and living enemies.
-##
-## Priority is ignored on purpose: a "preferred" start is what put every bot in the default area. Sight is tested on the drawn site only, so the cost is a few rays, not sites times enemies. With probability [member GSSpawnRules.scatter_seen_factor] a pick ignores sight; otherwise a seen site is struck off and the draw repeats, up to [member GSSpawnRules.scatter_draws] sights (0 = until the pool is spent).
-##
-## Two things are reported, never hidden, in `context["scatter_info"]` (and `context["scatter_all_seen"]`, a plain bool): `all_seen` (every candidate was in an enemy's sight, so one was drawn from them weighted by the square of its distance to the nearest enemy: far ones favoured, never the same one every time) and `relaxed_gap` (the minimum gap was loosened because it vetoed every site). A zero total of the base weights returns null.
+## Random over every site by weight, damped near recent picks and living enemies. Priority is ignored: a "preferred" start put every bot in the default area. Only the drawn site is sight-tested (a few rays): with probability [member GSSpawnRules.scatter_seen_factor] sight is ignored, else a seen site is struck and redrawn, up to [member GSSpawnRules.scatter_draws] (0 = the whole pool).
+## Reported in `context["scatter_info"]`: `all_seen` (also the bool `context["scatter_all_seen"]`; every candidate seen, so one drawn by squared distance to the nearest enemy) and `relaxed_gap` (the minimum gap vetoed every site and was loosened).
+## A zero total of the base weights returns null.
 static func pick_scatter(
 	rules: GSSpawnRules,
 	recent: Array[Vector3],

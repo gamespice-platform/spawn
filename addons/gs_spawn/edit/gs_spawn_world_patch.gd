@@ -1,22 +1,9 @@
 class_name GSSpawnWorldPatch
 extends RefCounted
 
-## The edits of a [GSSpawnWorldDoc] as a file a maps repo commits beside the world:
-## `worlds/<id>/<id>.edits.json`, format [constant FORMAT].
-##
-## [codeblock]
-## {"format": "gs-world-edits", "version": 1, "map": "cp-orange-x3", "ops": [
-##   {"op": "set", "list": "spawns", "index": 3, "match": {"at": [..], "classname": ".."}, "set": {"team": "red"}, "unset": []},
-##   {"op": "remove", "list": "volumes", "index": 0, "match": {"entity": 85, "classname": "func_regenerate"}},
-##   {"op": "add", "list": "control_points", "item": {..}}]}
-## [/codeblock]
-##
-## An op finds its item by `match` (the identity the converter gives it back on every regen: a spawn's
-## place, a control point's id, a volume's or entity's BSP entity number), with `index` only as the first
-## place to look, so it survives a regen that reorders a list. Applying is idempotent: a `set` whose
-## fields are already there, a `remove` whose item is gone and an `add` whose item exists are counted as
-## `already`, so gs-map-convert's `tools/apply_world_edits.py` (the same rules in Python) can run after
-## every regen on a world that already carries the edits. An op that finds neither is an error, loudly.
+## A [GSSpawnWorldDoc]'s edits as the file a maps repo commits beside the world: `worlds/<id>/<id>.edits.json`, format [constant FORMAT]:
+## `{"format": "gs-world-edits", "version": 1, "map": .., "ops": [{"op": "set"|"remove"|"add", "list": .., "index": .., "match": {..}, "set": {..}, "unset": [..], "item": {..}}]}`. An op finds its item by `match` (the converter's identity: spawn place, control point id, BSP entity number), `index` only the first place to look, so it survives a reordering regen.
+## Applying is idempotent (done ops count as `already`), so gs-map-convert's `tools/apply_world_edits.py` (same rules) can rerun after every regen; an op finding neither is a loud error.
 
 const FORMAT := "gs-world-edits"
 const VERSION := 1

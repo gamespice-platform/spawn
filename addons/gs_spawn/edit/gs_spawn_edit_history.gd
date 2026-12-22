@@ -1,10 +1,8 @@
 class_name GSSpawnEditHistory
 extends RefCounted
 
-## Undo and redo for [GSSpawnWorldDoc]: one step per change, `{list, key, index, before, after}`, where
-## `before` null is an add and `after` null a removal. Recording a step clears the redo side.
-##
-## [member limit] is how many steps are kept (the oldest go first); 0 keeps every one.
+## Undo and redo for [GSSpawnWorldDoc]: one `{list, key, index, before, after}` step per change (`before` null is an add, `after`
+## null a removal); recording clears the redo side. [member limit] steps are kept (oldest go first); 0 keeps every one.
 
 var limit := 0
 

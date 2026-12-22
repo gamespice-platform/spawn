@@ -2,9 +2,7 @@ extends Node
 
 ## Exercises [GSWeaponSpawnOverrides]: the points a map's weapon_spawn profile yields.
 ##
-## [codeblock]
-## godot --headless --path . res://examples/weapon_spawn_selftest.tscn
-## [/codeblock]
+## [code]godot --headless --path . res://examples/weapon_spawn_selftest.tscn[/code]
 
 const CHECKS := 8
 const BASE := "user://weapon_spawn_selftest"

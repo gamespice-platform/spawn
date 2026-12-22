@@ -1,12 +1,8 @@
 extends Node
 
-## Exercises the world editor's data side without a level: [GSSpawnWorldDoc] edits and undo,
-## [GSSpawnWorldPatch] diff, apply, idempotence and file round trip, and [GSSpawnWorldCheck] rules
-## against a fake level (a floor at y 0 for |x| < 15, a wall at x 0 for |z| <= 5 up to 3 m).
-##
-## [codeblock]
-## godot --headless --path . res://examples/world_edit_selftest.tscn
-## [/codeblock]
+## Exercises the world editor's data side without a level: [GSSpawnWorldDoc] edits and undo, [GSSpawnWorldPatch] diff/apply/round trip and
+## [GSSpawnWorldCheck] rules against a fake level (floor at y 0 for |x| < 15, a wall at x 0 for |z| <= 5 up to 3 m).
+## [code]godot --headless --path . res://examples/world_edit_selftest.tscn[/code]
 
 const CHECKS := 64
 

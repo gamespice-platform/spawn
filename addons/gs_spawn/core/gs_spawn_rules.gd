@@ -166,11 +166,8 @@ var mode: int = 0
 ## Whether protection ends when the protected thing leaves the area it spawned in.
 @export var protection_breaks_on_leaving: bool = false
 
-## Whether protection ends once the protected thing has moved [member protection_break_distance]
-## from where it spawned, in any direction (straight line, height counts).
-##
-## On by default: a player who spends the whole window walking to a better spot while
-## untouchable has not been protected, they have been given a free flank.
+## Whether protection ends once the thing has moved [member protection_break_distance] from where it spawned (straight line, height
+## counts). On by default: spending the window walking to a better spot while untouchable is a free flank, not protection.
 @export var protection_breaks_on_distance: bool = true
 
 ## Metres of travel from the spawn point that end protection. Default 2 feet (0.6096 m).

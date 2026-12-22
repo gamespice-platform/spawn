@@ -1,19 +1,9 @@
 class_name GSSpawnWorldCheck
 extends RefCounted
 
-## The validation view's rules over a [GSSpawnWorldDoc]: gs-map-convert's `check_spawns.py`,
-## `check_control_points.py` and `check_modes.py` in metres, plus what a mapper sees in game and the
-## offline checks cannot: spawns an enemy spawn can see, spawns clustered on one spot, spawns off the
-## navigation mesh.
-##
-## Geometry comes through callables, so the rules run on values and a suite needs no level:
-## [member ray_fn] `(from: Vector3, to: Vector3) -> bool` is true when solid lies between, and
-## [member nav_fn] `(p: Vector3) -> Vector3` is the nearest point on the nav mesh. Without one, the
-## rules that need it are skipped and named in `skipped`. [method space_ray] and [method nav_closest]
-## build both from a live world. Every threshold is a member; 0 turns that rule off.
-##
-## [method run] is on demand (a key in the editor, a suite), never per frame: the enemy-sight rule casts
-## one ray per red-blue pair, [member max_sight_pairs] (0 = every pair) bounds it on a huge map.
+## The validation rules over a [GSSpawnWorldDoc]: gs-map-convert's `check_spawns.py`, `check_control_points.py` and `check_modes.py` in metres, plus spawns an enemy spawn sees, clustered or off the navmesh.
+## Geometry comes through callables so a suite needs no level: [member ray_fn] `(from, to) -> bool` (solid between) and [member nav_fn] `(p) -> nearest nav point`; rules without one are skipped and named in `skipped` ([method space_ray], [method nav_closest] build them). A 0 threshold turns a rule off.
+## [method run] is on demand, never per frame: enemy sight casts a ray per red-blue pair, bounded by [member max_sight_pairs] (0 = every pair).
 
 ## Source units to metres.
 const U := 0.01905
@@ -106,10 +96,9 @@ static func sides_of(doc: GSSpawnWorldDoc, keys: PackedStringArray, points: Pack
 	return split_sides(points)
 
 
-## The two-side split of untagged spawns: `gsbsp/teams.py split_sides` and FC's
-## `split_spawns_for_teams`. Anchors are the spawn furthest from the centroid and the one furthest from
-## it; spawns rank by the difference of their distances to them, the first half is red (1), the last
-## half blue (2), an odd middle one shared (0).
+## The two-side split of untagged spawns (`gsbsp/teams.py split_sides`, FC's `split_spawns_for_teams`): anchors are the spawn furthest
+## from the centroid and the one furthest from that; spawns rank by the difference of their distances to them, first half red (1),
+## last half blue (2), an odd middle one shared (0).
 static func split_sides(points: PackedVector3Array) -> PackedInt32Array:
 	var out := PackedInt32Array()
 	out.resize(points.size())

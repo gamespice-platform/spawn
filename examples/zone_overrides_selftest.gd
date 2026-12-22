@@ -2,9 +2,7 @@ extends Node
 
 ## Exercises [GSZoneOverrides]: the volumes a map's map_zone profile yields.
 ##
-## [codeblock]
-## godot --headless --path . res://examples/zone_overrides_selftest.tscn
-## [/codeblock]
+## [code]godot --headless --path . res://examples/zone_overrides_selftest.tscn[/code]
 
 const CHECKS := 6
 

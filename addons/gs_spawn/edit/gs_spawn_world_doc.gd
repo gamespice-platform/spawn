@@ -1,18 +1,9 @@
 class_name GSSpawnWorldDoc
 extends RefCounted
 
-## A converted map's world document (`worlds/<id>/<id>.json`, format `gs-bsp-mesh`) opened for editing.
-##
-## The editable lists are [constant LISTS]: `spawns` (`at` metres in Godot axes, `team` red|blue|any,
-## `yaw` degrees, optional `modes` and `disabled`), `control_points` (`position`/`origin`, `radius`,
-## `owner`, `order`), `volumes` (`func_regenerate` lockers and the other brush volumes: `brushes` are
-## planes `[nx, ny, nz, d]` with n.p = d) and `entities` (`origin`, `classname`, `keys`). Every other
-## field of the document is kept byte for byte in [member world] and never touched.
-##
-## Each item has a stable key (`spawns#3` for the third spawn of the loaded file, `spawns+1` for the
-## first one added), so a removal does not renumber anything [GSSpawnWorldPatch] reports. Every change
-## goes through [method put], which records one [GSSpawnEditHistory] step; [method undo] and
-## [method redo] replay them. Nothing here runs per frame.
+## A converted map's world document (`worlds/<id>/<id>.json`, format `gs-bsp-mesh`) opened for editing. [constant LISTS]: `spawns` (`at` metres in Godot axes, `team` red|blue|any, `yaw` degrees, optional `modes`, `disabled`), `control_points` (`position`/`origin`, `radius`, `owner`, `order`),
+## `volumes` (brush volumes, `brushes` planes `[nx, ny, nz, d]` with n.p = d) and `entities` (`origin`, `classname`, `keys`); every other field is kept byte for byte in [member world]. Items have stable keys (`spawns#3` loaded, `spawns+1` added), so removals renumber nothing [GSSpawnWorldPatch] reports.
+## Every change goes through [method put] (one [GSSpawnEditHistory] step; [method undo], [method redo]). Nothing here runs per frame.
 
 signal changed(list: String, key: String)
 
@@ -229,7 +220,7 @@ func _write(list: String, key: String, i: int, value: Variant) -> void:
 	_keys[list] = ks  # a packed array is a value: write it back
 
 
-# --- typed reads of one item -------------------------------------------------------------------
+# Typed reads of one item.
 
 ## A JSON `[x, y, z]` as a vector; ZERO for anything else.
 static func vec(v: Variant) -> Vector3:
