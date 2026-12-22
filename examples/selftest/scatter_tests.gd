@@ -465,7 +465,7 @@ func _test_scatter_native() -> void:
 		same += 1 if found[0] == found[1] else 0
 
 	GSSpawnScoring.native = was
-	_check(same == ROUNDS, "GameSpice Sim's scatter pick is the script's (%d of %d)" % [same, ROUNDS])
+	_check(same == ROUNDS and (ClassDB.class_exists(&"GSSimSpawnPick") or OS.has_environment("CI")), "GameSpice Sim's scatter pick is the script's (%d of %d)" % [same, ROUNDS])
 
 
 ## One pick over a seeded field: [site index, scatter_info, the generator's state after it].
