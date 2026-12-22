@@ -29,6 +29,9 @@ var rules: GSSpawnRules = null
 ## key -> the tick protection runs out on.
 var _until: Dictionary = {}
 
+## No protection runs out before this tick, so [method advance] looks at nobody until then.
+var _first_end: int = 0
+
 ## key -> the site id they spawned on, for the leave check.
 var _origin: Dictionary = {}
 
@@ -56,6 +59,7 @@ func grant(key: String, tick: int, tick_rate: int, site_id: StringName = &"", po
 		return tick
 
 	var until := tick + ticks
+	_first_end = until if _until.is_empty() else mini(_first_end, until)
 	_until[key] = until
 	_origin[key] = site_id
 
@@ -162,14 +166,19 @@ func revoke(key: String, tick: int) -> void:
 ## the ordinary case, and a HUD that hides its protection badge on that signal keeps it
 ## up forever. This family has shipped a recorder that grew without bound already.
 func advance(tick: int) -> void:
-	if _until.is_empty():
+	if _until.is_empty() or tick < _first_end:
 		return
 
 	var done: Array[String] = []
 
+	var next := 0x7fffffffffffffff
 	for key: Variant in _until:
-		if tick >= int(_until[key]):
+		var until: int = _until[key]
+		if tick >= until:
 			done.append(String(key))
+		else:
+			next = mini(next, until)
+	_first_end = next
 
 	for key in done:
 		_end(key, &"expired", tick)
