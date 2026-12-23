@@ -5,6 +5,9 @@ extends RefCounted
 ##
 ## Physics-free like [GSSpawnFloorSampler] (the game passes `ray_fn`), but it floods outward from the map's own sites over floor cells that step into each other, so a roof, a sealed room or the void under the level never gets a site. A site is kept only when a standing player fits (free ring at knee, waist and head), the ground is level round it (no ledge or pit within the ring) and it looks onto open space.
 
+## Whether the farthest-point picks run in GameSpice Sim where its library has them: the same sites as the script.
+static var native := true
+
 ## Cell size in metres; raised automatically when the bounds would need more than [member max_cells].
 var cell: float = 1.0
 ## Highest step up or drop between neighbouring cells that still counts as walkable (stairs, ramps, kerbs).
@@ -51,6 +54,35 @@ func sample(bounds: AABB, need: int, existing: Array[Vector3], ray_fn: Callable)
 	for ci in cells:
 		spots.append(_centre(ci))
 
+	var gap2 := min_gap * min_gap
+	var spread := _find_spread()
+
+	if spread != null:
+		spread.open(spots, PackedVector3Array(existing))  # perf-lint: allow dynamic_call gs-sim may be absent; once per sampling
+
+		while out.size() < need:
+			var pick: int = spread.farthest(gap2)  # perf-lint: allow dynamic_call one call for a walk of every spot
+
+			if pick < 0:
+				break
+
+			if _stand(spots[pick], out):
+				spread.take(pick)  # perf-lint: allow dynamic_call one call for a walk of every spot
+			else:
+				spread.refuse(pick)  # perf-lint: allow dynamic_call gs-sim may be absent; once per refused spot
+
+		return out
+
+	_spread_script(spots, existing, need, gap2, out)
+	return out
+
+
+static func _find_spread() -> Object:
+	return ClassDB.instantiate(&"GSSimSpawnSpread") if native and ClassDB.class_exists(&"GSSimSpawnSpread") else null
+
+
+## The picks without GameSpice Sim; `GSSimSpawnSpread` makes the same ones.
+func _spread_script(spots: PackedVector3Array, existing: Array[Vector3], need: int, gap2: float, out: Array[GSSpawnSite]) -> void:
 	var near := PackedFloat32Array()
 	near.resize(spots.size())
 	near.fill(INF)
@@ -59,7 +91,6 @@ func sample(bounds: AABB, need: int, existing: Array[Vector3], ray_fn: Callable)
 		for i in spots.size():
 			near[i] = minf(near[i], spots[i].distance_squared_to(e))
 
-	var gap2 := min_gap * min_gap
 	var dead := {}
 
 	while out.size() < need:
@@ -74,20 +105,25 @@ func sample(bounds: AABB, need: int, existing: Array[Vector3], ray_fn: Callable)
 		if best < 0 or best_d <= gap2:
 			break
 
-		var yaw := _validate(spots[best])
-
-		if is_nan(yaw):
+		if not _stand(spots[best], out):
 			dead[best] = true
 			continue
-
-		var site := GSSpawnSite.point(StringName("gen_%d" % out.size()), spots[best], yaw)
-		site.source = GSSpawnFloorSampler.GENERATED
-		out.append(site)
 
 		for i in spots.size():
 			near[i] = minf(near[i], spots[i].distance_squared_to(spots[best]))
 
-	return out
+
+## Adds a site at [param at] to [param out] when a player can stand there.
+func _stand(at: Vector3, out: Array[GSSpawnSite]) -> bool:
+	var yaw := _validate(at)
+
+	if is_nan(yaw):
+		return false
+
+	var site := GSSpawnSite.point(StringName("gen_%d" % out.size()), at, yaw)
+	site.source = GSSpawnFloorSampler.GENERATED
+	out.append(site)
+	return true
 
 
 func _setup_grid(bounds: AABB) -> void:
