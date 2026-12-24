@@ -2,6 +2,7 @@ class_name GSSpawnWatch
 extends RefCounted
 
 ## Finds movers that are stuck, off the navigation, fallen out, cut off or lost; decides nothing.
+## `gs_spawn_watch_rows.gd` is the same watch with its rows in GameSpice Sim, for a whole horde at once.
 
 const SPOTS_KEPT := 64
 
@@ -240,15 +241,17 @@ func worst_spots(limit: int = 5) -> Array:
 
 func describe() -> String:
 	return "GSSpawnWatch(%s, %d tracked, %d samples, %d budget trips, last %d us)" % [
-		"on" if rules.enabled else "off", _tracks.size(), samples, budget_trips, last_advance_usec]
+		"on" if rules.enabled else "off", tracked(), samples, budget_trips, last_advance_usec]
 
 
 func describe_lines() -> PackedStringArray:
 	var lines := PackedStringArray([describe()])
-	lines.append("  ever stuck %d, max advance %d us, max visited %d" % [_ever_stuck.size(), max_advance_usec, max_visited])
+	lines.append("  ever stuck %d, max advance %d us, max visited %d" % [ever_stuck_count(), max_advance_usec, max_visited])
 
-	for kind in _kinds:
-		var k: Dictionary = _kinds[kind]
+	var kinds := kind_stats()
+
+	for kind in kinds:
+		var k: Dictionary = kinds[kind]
 		lines.append("  %s: goal %.1fs stuck %.1fs longest %.1fs" % [kind, k["goal_sec"], k["stuck_sec"], k["longest"]])
 
 	for pair in worst_spots(3):

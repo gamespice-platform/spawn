@@ -193,3 +193,89 @@ func _test_cull() -> void:
 		c2.apply(c2.process(w.advance(dt)))
 		elapsed += dt
 	_check(nudged.size() == 2 and removed == ["pinned"], "end to end: a pinned mover is nudged twice, then despawned once (%d, %d)" % [nudged.size(), removed.size()])
+
+
+const WatchRows := preload("res://addons/gs_spawn/core/gs_spawn_watch_rows.gd")
+
+
+## The watch on GameSpice Sim's rows beside the script's over one horde: walkers, standers, fallers, some leaving and
+## some joining, with the game's own probes set.
+func _test_watch_rows() -> void:
+	_section("Mover watch on native rows")
+	var rules := _watch_rules()
+	rules.off_nav_sec = 1.0
+	var rows := WatchRows.make(rules)
+	WatchRows.native = false
+	_check(WatchRows.make(rules) == null, "switched off, there is none")
+	WatchRows.native = true
+
+	if rows == null:
+		_check(OS.has_environment("CI") or not ClassDB.class_exists(WatchRows.NATIVE), "no library: the script's watch is the one in use")
+		return
+
+	var script := GSSpawnWatch.new(rules)
+	var probes := [0, 0]
+
+	for w: GSSpawnWatch in [script, rows]:
+		w.nav_distance_fn = func(p: Vector3) -> float: return 9.0 if p.x > 40.0 else 0.0
+		w.reachable_fn = func(p: Vector3) -> bool:
+			probes[int(w == rows)] += 1
+			return p.z < 40.0
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 23
+	var places := {}
+	var next_id := 1
+	var players := PackedVector3Array([Vector3(3, 0, 4), Vector3(30, 0, 12)])
+	var same := true
+	var verdicts := 0
+
+	for tick in 1500:
+		var dt := 1.0 / RATE if tick % 97 != 0 else 0.7
+
+		if places.size() < 80 and rng.randf() < 0.3:
+			places[next_id] = Vector3(rng.randf_range(-60, 60), 0, rng.randf_range(-60, 60))
+			next_id += 1
+
+		var left: Array[int] = []
+
+		for id: int in places.keys():
+			if rng.randf() < 0.0005:
+				places.erase(id)
+				left.append(id)
+			elif id % 3 == 0:
+				places[id] += Vector3(rng.randf_range(-0.2, 0.3), -0.2 if id % 21 == 0 else 0.0, 0.05)
+
+		script.set_players(players)
+		rows.set_players(players)
+
+		for id: int in places:
+			script.report(id, places[id], &"special" if id % 5 == 0 else &"common", id % 4 != 0)
+
+		for id in left:
+			script.forget(id)
+
+		var wanted: PackedInt64Array = rows.open(PackedInt64Array(places.keys()), dt)
+		var at := PackedVector3Array()
+		var goals := PackedByteArray()
+		var kinds: Array[StringName] = []
+
+		for id in wanted:
+			at.append(places[id])
+			goals.append(int(id % 4 != 0))
+			kinds.append(&"special" if id % 5 == 0 else &"common")
+
+		var a := script.advance(dt)
+		var b: Array[GSSpawnVerdict] = rows.judge(at, goals, kinds)
+		verdicts += a.size()
+		same = same and a.size() == b.size()
+
+		for i in mini(a.size(), b.size()):
+			same = same and a[i].id == b[i].id and a[i].kind == b[i].kind and a[i].category == b[i].category \
+				and a[i].seconds == b[i].seconds and a[i].position == b[i].position and a[i].time == b[i].time
+
+	_check(same and verdicts > 100, "the same verdicts in the same order (%d)" % verdicts)
+	_check(probes[0] > 0 and probes[0] == probes[1], "the game's own probes are asked as often (%d and %d)" % probes)
+	_check(script.kind_stats() == rows.kind_stats() and script.ever_stuck_count() == rows.ever_stuck_count()
+		and script.tracked() == rows.tracked() and script.samples == rows.samples, "and the same tallies")
+	_check(script.worst_spots() == rows.worst_spots(), "and the same worst spots")
