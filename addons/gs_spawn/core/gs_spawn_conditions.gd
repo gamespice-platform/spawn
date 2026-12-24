@@ -77,11 +77,7 @@ class OutOfSight extends GSSpawnCondition:
 		if not fn.is_valid():
 			return false
 
-		for e: Variant in context.get("enemies", []):
-			if bool(fn.call(e as Vector3, site.position)):
-				return true
-
-		return false
+		return GSSpawnScoring.seen_by_any(site.position, context.get("enemies", []), fn, context.get("site_seen"))
 
 	func reason() -> String:
 		return "an enemy can see it"
@@ -294,7 +290,7 @@ class SightRule extends GSSpawnCondition:
 			return true
 
 		var players: Array = (context.get("enemies", []) as Array) + (context.get("friends", []) as Array)
-		var seen := GSSpawnScoring.seen_by_any(site.position, players, can_see)
+		var seen := GSSpawnScoring.seen_by_any(site.position, players, can_see, context.get("site_seen"))
 		return not seen if rule == "hidden_from_players" else seen
 
 	func reason() -> String:

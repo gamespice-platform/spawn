@@ -69,6 +69,9 @@ var friends_fn: Callable = Callable()
 ## GameSpice Physics' [code]GSPhysicsQuery.line_of_sight_3d[/code] is exactly this shape.
 var can_see_fn: Callable = Callable()
 
+## `func(at: Vector3, enemies: Array) -> bool`: whether any enemy sees a site, asked once in place of a set [member can_see_fn] for each; the two must agree.
+var site_seen_fn: Callable = Callable()
+
 ## `func(count: int, clearance: float, map_id: String) -> Array`. Sites over the game's navigation (an even spread with clearance) for [method ensure_generated]; the result is cached per map id and version.
 var generate_fn: Callable = Callable()
 
@@ -559,7 +562,7 @@ func _context(request: GSSpawnRequest) -> Dictionary:
 		"tick_rate": tick_rate,
 		"enemies": enemies,
 		"friends": friends,
-		"can_see": can_see_fn,
+		"can_see": can_see_fn, "site_seen": site_seen_fn,
 		"extra": request.extra,
 	}
 

@@ -48,6 +48,7 @@ static func pick_scatter(
 
 	# The factor is a chance, rolled once, that this pick ignores sight; a per-draw chance would let a fully seen map through after a few dozen draws.
 	var checks: bool = can_see is Callable and (can_see as Callable).is_valid() and not enemies.is_empty() and rng.randf() >= seen_factor
+	var site_seen: Variant = context.get("site_seen")
 	var seen_w := PackedFloat64Array()
 	var draws := 0
 
@@ -69,7 +70,7 @@ static func pick_scatter(
 		draws += 1
 		info["draws"] = draws
 
-		if not seen_by_any(drawn.position, enemies, can_see as Callable):
+		if not seen_by_any(drawn.position, enemies, can_see as Callable, site_seen):
 			return drawn
 
 		var d := _nearest_packed(drawn.position, enemy_pts)
@@ -257,7 +258,11 @@ static func nearest_to(at: Vector3, points: Array) -> float:
 	return nearest
 
 
-static func seen_by_any(at: Vector3, enemies: Array, can_see: Callable) -> bool:
+## Whether any of [param enemies] sees [param at]: [param site_seen]'s one answer when the game has it, else [param can_see] of each.
+static func seen_by_any(at: Vector3, enemies: Array, can_see: Callable, site_seen: Variant = null) -> bool:
+	if site_seen is Callable and (site_seen as Callable).is_valid():
+		return not enemies.is_empty() and bool((site_seen as Callable).call(at, enemies))  # perf-lint: allow dynamic_call one question for all enemies
+
 	for e: Variant in enemies:
 		if bool(can_see.call(e as Vector3, at)):
 			return true
@@ -314,10 +319,8 @@ static func score(rules: GSSpawnRules, conditions: Array[GSSpawnCondition], site
 	var can_see: Variant = context.get("can_see", null)
 
 	if can_see is Callable and (can_see as Callable).is_valid():
-		for e: Variant in enemies:
-			if bool((can_see as Callable).call(e as Vector3, site.position)):
-				score -= rules.visible_penalty
-				break
+		if seen_by_any(site.position, enemies, can_see as Callable, context.get("site_seen")):
+			score -= rules.visible_penalty
 
 	for condition in conditions:
 		if condition != null and condition.enabled:
