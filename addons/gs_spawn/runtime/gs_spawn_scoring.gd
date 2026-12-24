@@ -13,6 +13,7 @@ static func _find_kernel() -> Object:
 
 ## Random over every site by weight, damped near recent picks and living enemies. Priority is ignored: a "preferred" start put every bot in the default area. Only the drawn site is sight-tested (a few rays): with probability [member GSSpawnRules.scatter_seen_factor] sight is ignored, else a seen site is struck and redrawn, up to [member GSSpawnRules.scatter_draws] (0 = the whole pool).
 ## Reported in `context["scatter_info"]`: `all_seen` (also the bool `context["scatter_all_seen"]`; every candidate seen, so one drawn by squared distance to the nearest enemy) and `relaxed_gap` (the minimum gap vetoed every site and was loosened).
+## A site within that gap of a living friend (`context["friends"]`) is left out of the draw altogether while another stands clear.
 ## A zero total of the base weights returns null.
 static func pick_scatter(
 	rules: GSSpawnRules,
@@ -27,6 +28,7 @@ static func pick_scatter(
 	# Packed once, not per site: the damping reads both lists for every site in the pool.
 	var enemy_pts := _packed(enemies)
 	var recent_pts := _packed(recent)
+	pool = _clear_of_friends(rules.scatter_min_gap, pool, _packed(context.get("friends", [])))
 	var tick: int = int(context.get("tick", 0))
 	var tick_rate: int = int(context.get("tick_rate", 0))
 	var kernel: Object = _kernel if native else null
@@ -190,6 +192,27 @@ static func _rest_factor(rules: GSSpawnRules, site: GSSpawnSite, tick: int, tick
 
 static func scatter_damping(rules: GSSpawnRules, recent: Array[Vector3], at: Vector3, enemies: Array) -> float:
 	return _damping(rules, _packed(recent), at, _packed(enemies), rules.scatter_min_gap)
+
+
+## The sites of [param pool] that no friend stands within [param gap] of, the gap halved while that leaves none;
+## [param pool] itself with no gap, no friends, or friends on every site.
+static func _clear_of_friends(gap: float, pool: Array[GSSpawnSite], friends: PackedVector3Array) -> Array[GSSpawnSite]:
+	if friends.is_empty():
+		return pool
+
+	while gap > 0.1:
+		var clear: Array[GSSpawnSite] = []
+
+		for site in pool:
+			if site.weight > 0.0 and _nearest_packed(site.position, friends) >= gap:
+				clear.append(site)
+
+		if not clear.is_empty():
+			return clear
+
+		gap *= 0.5
+
+	return pool
 
 
 static func _packed(points: Array) -> PackedVector3Array:

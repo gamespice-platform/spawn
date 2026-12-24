@@ -59,7 +59,44 @@ func _test_scatter() -> void:
 	_test_scatter_batches(rules)
 	_test_scatter_enemies(rules)
 	_test_scatter_sight(rules)
+	_test_scatter_friends(rules)
 	_test_scatter_native()
+
+
+## A round start in a team mode: the team-mates already standing are friends, not enemies, and
+## the pick put the next body inside them.
+func _test_scatter_friends(rules: GSSpawnRules) -> void:
+	var placed: Array = []
+	var make := func() -> GSSpawnDirector:
+		var d := _director(rules)
+		for i in 20:
+			d.add_site(GSSpawnSite.point(StringName("f%d" % i), Vector3(i * 4.0, 0.0, 0.0)))
+		d.friends_fn = func(_t: StringName, _k: String) -> Array: return placed
+		return d
+
+	for i in 15:
+		placed.append(Vector3(i * 4.0, 0.0, 0.0))
+
+	var inside := 0
+
+	for i in 40:
+		var d: GSSpawnDirector = make.call()
+		var at: Vector3 = (d.choose(GSSpawnRequest.make("p%d" % i, &"red", &"", i)).value as GSSpawnChoice).transform.origin
+		inside += 1 if GSSpawnScoring.nearest_to(at, placed) < rules.scatter_min_gap else 0
+
+	_check(inside == 0, "never on a standing team-mate while a free site exists (%d of 40)" % inside)
+
+	placed.clear()
+	var round_start: GSSpawnDirector = make.call()
+	var shared := 0
+
+	for i in 20:
+		var at2: Vector3 = (round_start.choose(GSSpawnRequest.make("r%d" % i, &"red", &"", 1)).value as GSSpawnChoice).transform.origin
+		shared += 1 if GSSpawnScoring.nearest_to(at2, placed) < rules.scatter_min_gap else 0
+		placed.append(at2)
+
+	_check(shared == 0, "20 team-mates spawned in one tick on 20 sites: nobody shares one (%d do)" % shared)
+	_check(round_start.choose(GSSpawnRequest.make("late", &"red", &"", 1)).ok, "with every site held a 21st still spawns")
 
 
 func _test_scatter_batches(rules: GSSpawnRules) -> void:
