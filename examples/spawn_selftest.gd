@@ -665,6 +665,12 @@ func _test_bubble() -> void:
 	var b2 := GSSpawnBubble3D.new()
 	body.add_child(b2)
 	_check(b2._mat != b._mat and b2._mat.shader == b._mat.shader, "two bubbles share one compiled Shader, each with its own material")
+	var shell := (b._mesh.mesh as CapsuleMesh)
+	_check(shell != null and shell.radius <= 0.6 and shell.height <= 2.2, "the shell hugs a body, not a sphere over the view")
+	_check(b._mat.shader.code.contains("length(VERTEX)") and b._mat.shader.code.contains("ALPHA = clamp(f *"), "rim only, and faded next to the camera")
+	b.radius = 0.7
+	_check(is_equal_approx(shell.radius, 0.7), "a radius set after new() resizes the shell")
+	b.radius = 0.5
 	_check(b.opacity < 0.5 and is_equal_approx(float(b._mat.get_shader_parameter("opacity")), b.opacity), "the bubble is faint by default, and the shader has that opacity")
 	b.opacity = 1.0
 	_check(is_equal_approx(float(b._mat.get_shader_parameter("opacity")), 1.0), "opacity changes the drawn bubble")
