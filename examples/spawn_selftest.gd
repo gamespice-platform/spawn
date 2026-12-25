@@ -12,7 +12,7 @@ extends "res://examples/selftest/share_tests.gd"
 ## [/codeblock]
 
 const SECTIONS := 26
-const CHECKS := 370
+const CHECKS := 373
 
 
 func _ready() -> void:

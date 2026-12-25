@@ -13,8 +13,7 @@ static func _find_kernel() -> Object:
 
 ## Random over every site by weight, damped near recent picks and living enemies. Priority is ignored: a "preferred" start put every bot in the default area. Only the drawn site is sight-tested (a few rays): with probability [member GSSpawnRules.scatter_seen_factor] sight is ignored, else a seen site is struck and redrawn, up to [member GSSpawnRules.scatter_draws] (0 = the whole pool).
 ## Reported in `context["scatter_info"]`: `all_seen` (also the bool `context["scatter_all_seen"]`; every candidate seen, so one drawn by squared distance to the nearest enemy) and `relaxed_gap` (the minimum gap vetoed every site and was loosened).
-## A site within that gap of a living friend (`context["friends"]`) is left out of the draw altogether while another stands clear.
-## A zero total of the base weights returns null.
+## A site within that gap of a living friend (`context["friends"]`) is left out of the draw altogether while another stands clear. A zero total of the base weights returns null.
 static func pick_scatter(
 	rules: GSSpawnRules,
 	recent: Array[Vector3],

@@ -1,10 +1,7 @@
 extends GSSpawnWatch
 
-## [GSSpawnWatch] with its rows kept in GameSpice Sim (`GSSimSpawnWatch`): the same verdicts in the same order.
-##
-## A tick is two calls instead of a [method GSSpawnWatch.report] per mover: [method open] with every living id says which
-## movers are sampled now, [method judge] takes where those are and whether they are going anywhere. The caller works that
-## out for one tick's share of the horde only. Get one with [method make], which is null without the library.
+## [GSSpawnWatch] with its rows kept in GameSpice Sim (`GSSimSpawnWatch`): the same verdicts in the same order. Two calls
+## a tick ([method open], [method judge]) over one tick's share of the movers; [method make] is null without the library.
 ## `rules.budget_usec` is not read here: the native walk has no slow part to break off, and `max_per_tick` still holds.
 
 const NATIVE := &"GSSimSpawnWatch"
