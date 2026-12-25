@@ -670,17 +670,17 @@ func _pick_spread(pool: Array[GSSpawnSite], context: Dictionary, rng: RandomNumb
 
 	var best: GSSpawnSite = null
 	var best_d := -INF
+	var near := GSSpawnScoring.nearest_distances(pool, PackedVector3Array(avoid))
 
-	for site in pool:
-		var d := GSSpawnScoring.nearest_distance(site, avoid)
-
-		if best == null or d > best_d + 0.0001:
+	for i in pool.size():
+		var site := pool[i]
+		if best == null or near[i] > best_d + 0.0001:
 			best = site
-			best_d = d
-		elif absf(d - best_d) <= 0.0001:
+			best_d = near[i]
+		elif absf(near[i] - best_d) <= 0.0001:
 			if site.priority > best.priority or (site.priority == best.priority and String(site.id) < String(best.id)):
 				best = site
-				best_d = maxf(best_d, d)
+				best_d = maxf(best_d, near[i])
 
 	var floor_d := rules.spread_distance
 
@@ -697,9 +697,9 @@ func _pick_spread(pool: Array[GSSpawnSite], context: Dictionary, rng: RandomNumb
 	# Sites meeting the floor, then the mode chooses among them so a batch still varies; the farthest is only the last resort.
 	var meeting: Array[GSSpawnSite] = []
 
-	for site in pool:
-		if GSSpawnScoring.nearest_distance(site, avoid) >= floor_d:
-			meeting.append(site)
+	for i in pool.size():
+		if near[i] >= floor_d:
+			meeting.append(pool[i])
 
 	if meeting.is_empty():
 		return best

@@ -5,6 +5,8 @@ extends RefCounted
 ## Whether the scatter weights and the draw run in GameSpice Sim where its library has them: the same picks as the script's loops.
 static var native := true
 static var _kernel: Object = _find_kernel()
+## Whether that library also sorts sites against friends and earlier picks (its API level 107).
+static var _clears: bool = _kernel != null and _kernel.has_method(&"clear_of")
 
 
 static func _find_kernel() -> Object:
@@ -27,10 +29,11 @@ static func pick_scatter(
 	# Packed once, not per site: the damping reads both lists for every site in the pool.
 	var enemy_pts := _packed(enemies)
 	var recent_pts := _packed(recent)
-	pool = _clear_of_friends(rules.scatter_min_gap, pool, _packed(context.get("friends", [])))
 	var tick: int = int(context.get("tick", 0))
 	var tick_rate: int = int(context.get("tick_rate", 0))
 	var kernel: Object = _kernel if native else null
+	var friend_pts := _packed(context.get("friends", []))
+	pool = _clear_native(rules.scatter_min_gap, pool, friend_pts) if kernel != null and _clears else _clear_of_friends(rules.scatter_min_gap, pool, friend_pts)
 	# A weight per site, then their sum, then the gap they were loosened to (-1 when they were not).
 	var weights := _field_native(kernel, rules, pool, recent_pts, enemy_pts, tick, tick_rate) if kernel != null else _field(rules, pool, recent_pts, enemy_pts, tick, tick_rate)
 	var count := pool.size()
@@ -212,6 +215,60 @@ static func _clear_of_friends(gap: float, pool: Array[GSSpawnSite], friends: Pac
 		gap *= 0.5
 
 	return pool
+
+
+## [method _clear_of_friends] in GameSpice Sim, which names the sites that stay (none for the whole pool).
+static func _clear_native(gap: float, pool: Array[GSSpawnSite], friends: PackedVector3Array) -> Array[GSSpawnSite]:
+	if friends.is_empty():
+		return pool
+
+	var own := PackedFloat64Array()
+	own.resize(pool.size())
+
+	for i in pool.size():
+		own[i] = pool[i].weight
+
+	var kept: PackedInt32Array = _kernel.call(&"clear_of", _places(pool), own, friends, gap)  # perf-lint: allow dynamic_call gs-sim is optional and reached by name, once per spawn
+
+	if kept.is_empty():
+		return pool
+
+	var clear: Array[GSSpawnSite] = []
+	clear.resize(kept.size())
+
+	for i in kept.size():
+		clear[i] = pool[kept[i]]
+
+	return clear
+
+
+static func _places(pool: Array[GSSpawnSite]) -> PackedVector3Array:
+	var at := PackedVector3Array()
+	at.resize(pool.size())
+
+	for i in pool.size():
+		at[i] = pool[i].position
+
+	return at
+
+
+## [method nearest_distance] of every site of [param pool], in GameSpice Sim where its library has it.
+static func nearest_distances(pool: Array[GSSpawnSite], points: PackedVector3Array) -> PackedFloat64Array:
+	if native and _clears:
+		return _kernel.call(&"nearest_to", _places(pool), points)  # perf-lint: allow dynamic_call gs-sim is optional and reached by name, once per spawn
+
+	var out := PackedFloat64Array()
+	out.resize(pool.size())
+
+	for i in pool.size():
+		var nearest := INF
+
+		for p in points:
+			nearest = minf(nearest, pool[i].position.distance_to(p))
+
+		out[i] = nearest
+
+	return out
 
 
 static func _packed(points: Array) -> PackedVector3Array:

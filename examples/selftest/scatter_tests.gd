@@ -505,7 +505,7 @@ func _test_scatter_native() -> void:
 	_check(same == ROUNDS and (ClassDB.class_exists(&"GSSimSpawnPick") or OS.has_environment("CI")), "GameSpice Sim's scatter pick is the script's (%d of %d)" % [same, ROUNDS])
 
 
-## One pick over a seeded field: [site index, scatter_info, the generator's state after it].
+## One pick over a seeded field: [site index, scatter_info, the generator's state after it, each site's nearest enemy].
 func _scatter_once(round_no: int) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 9000 + round_no
@@ -527,9 +527,15 @@ func _scatter_once(round_no: int) -> Array:
 		recent.append(pool[rng.randi_range(0, 23)].position)
 		enemies.append(Vector3(rng.randf_range(-40.0, 40.0), 0.0, rng.randf_range(-40.0, 40.0)))
 
+	var friends: Array[Vector3] = []
+
+	# None, a few standing on sites, then one on every site.
+	for i in [0, 9, 24][round_no / 3 % 3]:
+		friends.append(pool[i].position + Vector3(rng.randf_range(-1.5, 1.5), 0.0, 0.0))
+
 	var context := {
-		"enemies": enemies, "tick": 1200, "tick_rate": 64,
+		"friends": friends, "enemies": enemies, "tick": 1200, "tick_rate": 64,
 		"can_see": func(from: Vector3, to: Vector3) -> bool: return from.distance_to(to) < 30.0,
 	}
 	var picked := GSSpawnScoring.pick_scatter(rules, recent, pool, context, rng)
-	return [pool.find(picked), context["scatter_info"], rng.state]
+	return [pool.find(picked), context["scatter_info"], rng.state, GSSpawnScoring.nearest_distances(pool, PackedVector3Array(enemies))]
