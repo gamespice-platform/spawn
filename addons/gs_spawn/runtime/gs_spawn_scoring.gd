@@ -57,6 +57,21 @@ static func pick_scatter(
 	var draws := 0
 
 	if checks:
+		# (weights, total, places, enemies, budget, rng) -> [index or -1, draws, all seen]: every draw in one call; empty leaves them to the loop.
+		var ahead: Variant = context.get("scatter_draw") if native else null
+
+		if ahead is Callable and (ahead as Callable).is_valid():
+			var found: PackedFloat64Array = (ahead as Callable).call(weights, total, _places(pool), enemy_pts, rules.scatter_draws, rng)  # perf-lint: allow dynamic_call the whole draw in one call, once per spawn
+
+			if not found.is_empty():
+				info["draws"] = int(found[1])
+				info["all_seen"] = found[2] != 0.0
+
+				if found[0] < 0.0 or found[2] != 0.0:
+					context["scatter_all_seen"] = found[2] != 0.0
+
+				return pool[int(found[0])] if found[0] >= 0.0 else null
+
 		seen_w.resize(pool.size())
 
 	while total > 1e-12 and (rules.scatter_draws <= 0 or draws < rules.scatter_draws):
