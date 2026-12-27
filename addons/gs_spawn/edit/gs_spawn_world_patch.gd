@@ -13,6 +13,7 @@ const IDENTITY := {
 	"control_points": ["id"],
 	"volumes": ["entity", "classname"],
 	"entities": ["entity", "classname"],
+	"props": ["model", "at"],
 }
 ## Two numbers this close are the same coordinate (the converter rounds to 4 decimals).
 const EPSILON := 0.0005
@@ -28,6 +29,9 @@ static func diff(doc: GSSpawnWorldDoc) -> Dictionary:
 		for key in base_keys:
 			var was := doc.base_item(list, key)
 			var now := doc.item(list, key)
+			if is_same(was, now):
+				i += 1
+				continue
 			if doc.index_of(list, key) < 0:
 				removes.append({"op": "remove", "list": list, "index": i, "match": identity(list, was)})
 			else:
@@ -58,6 +62,31 @@ static func identity(list: String, it: Dictionary) -> Dictionary:
 	return out
 
 
+## The props [param op] with the `phys_edit` its `phys` stands for (or the `phys` its `phys_edit` does), as gs-map-convert reads it.
+static func prop_op(op: Dictionary) -> Dictionary:
+	var fields := (op.get("set", {}) as Dictionary).duplicate(true)
+	var unset := (op.get("unset", []) as Array).duplicate()
+	var phys: Variant = false
+	if fields.has("phys_edit"):
+		phys = fields["phys_edit"]
+	elif fields.has("phys"):
+		phys = fields["phys"]
+	elif not unset.has("phys"):
+		return op
+	fields.erase("phys")
+	if phys is Dictionary and not (phys as Dictionary).is_empty():
+		fields["phys"] = phys
+		fields["phys_edit"] = phys
+	else:
+		fields["phys_edit"] = false
+		if not unset.has("phys"):
+			unset.append("phys")
+	var out := op.duplicate()
+	out["set"] = fields
+	out["unset"] = unset
+	return out
+
+
 ## Applies [param patch] to [param world] in place. Returns `{applied, already, errors: PackedStringArray}`.
 static func apply(world: Dictionary, patch: Dictionary) -> Dictionary:
 	var errors := PackedStringArray()
@@ -79,6 +108,11 @@ static func apply(world: Dictionary, patch: Dictionary) -> Dictionary:
 		if not (world.get(list) is Array):
 			world[list] = []
 		var items := world[list] as Array
+		if GSSpawnWorldDoc.FIXED_LISTS.has(list):
+			if str(op.get("op", "")) != "set":
+				errors.append("%s: a prop is only edited, other records name props by index" % str(op.get("op", "")))
+				continue
+			op = prop_op(op)
 		match str(op.get("op", "")):
 			"set":
 				var i := find(items, op.get("match", {}) as Dictionary, int(op.get("index", -1)))

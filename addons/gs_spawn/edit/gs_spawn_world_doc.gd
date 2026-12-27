@@ -2,7 +2,7 @@ class_name GSSpawnWorldDoc
 extends RefCounted
 
 ## A converted map's world document (`worlds/<id>/<id>.json`, format `gs-bsp-mesh`) opened for editing. [constant LISTS]: `spawns` (`at` metres in Godot axes, `team` red|blue|any, `yaw` degrees, optional `modes`, `disabled`), `control_points` (`position`/`origin`, `radius`, `owner`, `order`),
-## `volumes` (brush volumes, `brushes` planes `[nx, ny, nz, d]` with n.p = d) and `entities` (`origin`, `classname`, `keys`); every other field is kept byte for byte in [member world]. Items have stable keys (`spawns#3` loaded, `spawns+1` added), so removals renumber nothing [GSSpawnWorldPatch] reports.
+## `volumes` (brush volumes, `brushes` planes `[nx, ny, nz, d]` with n.p = d) `entities` (`origin`, `classname`, `keys`) and `props` (`model`, `at`, `phys`; other records name a prop by its index, so none is added or removed); every other field is kept byte for byte in [member world]. Items have stable keys (`spawns#3` loaded, `spawns+1` added), so removals renumber nothing [GSSpawnWorldPatch] reports.
 ## Every change goes through [method put] (one [GSSpawnEditHistory] step; [method undo], [method redo]). Nothing here runs per frame.
 
 signal changed(list: String, key: String)
@@ -12,7 +12,9 @@ const WORLD_FORMAT := "gs-bsp-mesh"
 const SOURCE_FORMAT := "gs-bsp-source"
 ## Older spellings of [constant SOURCE_FORMAT]; [method normalise_source_doc] rewrites them.
 const STALE_SOURCE_FORMATS: PackedStringArray = ["dot-bsp-source"]
-const LISTS: PackedStringArray = ["spawns", "control_points", "volumes", "entities"]
+const LISTS: PackedStringArray = ["spawns", "control_points", "volumes", "entities", "props"]
+## The lists whose items are only edited, never added or removed.
+const FIXED_LISTS: PackedStringArray = ["props"]
 const TEAMS: PackedStringArray = ["any", "red", "blue"]
 ## Source units to metres (the converter's `units.metres_per_unit`).
 const METRES_PER_UNIT := 0.01905
@@ -81,14 +83,19 @@ func open(doc: Dictionary, id: String) -> void:
 		if not (items is Array):
 			errors.append("%s is not a list" % list)
 			items = []
-		world[list] = items
+		if world.has(list) or not FIXED_LISTS.has(list):
+			world[list] = items
 		var keys := PackedStringArray()
 		var base := {}
 		var i := 0
 		for item: Variant in items as Array:
 			var key := "%s#%d" % [list, i]
 			keys.append(key)
-			base[key] = (item as Dictionary).duplicate(true) if item is Dictionary else {}
+			# a map can have thousands of props: they are kept by reference, an edit replaces the item (_write)
+			if item is Dictionary:
+				base[key] = item if FIXED_LISTS.has(list) else (item as Dictionary).duplicate(true)
+			else:
+				base[key] = {}
 			i += 1
 		_keys[list] = keys
 		_base[list] = base
@@ -105,7 +112,10 @@ func count(list: String) -> int:
 
 ## The index of [param key] in its list, or -1.
 func index_of(list: String, key: String) -> int:
-	return (_keys.get(list, PackedStringArray()) as PackedStringArray).find(key)
+	var ks := _keys.get(list, PackedStringArray()) as PackedStringArray
+	# a loaded key names its index, right until something before it is removed
+	var guess := key.get_slice("#", 1).to_int() if key.contains("#") else -1
+	return guess if guess >= 0 and guess < ks.size() and ks[guess] == key else ks.find(key)
 
 
 ## The live item for [param key] (edit it only through [method put]), or an empty dictionary.
@@ -146,17 +156,19 @@ func edit(list: String, key: String, fields: Dictionary) -> bool:
 	return true
 
 
-## Appends [param value] to [param list] and returns its new key; one undo step.
+## Appends [param value] to [param list] and returns its new key; one undo step. "" for a [constant FIXED_LISTS] list.
 func add(list: String, value: Dictionary) -> String:
+	if FIXED_LISTS.has(list):
+		return ""
 	_added += 1
 	var key := "%s+%d" % [list, _added]
 	put(list, key, value.duplicate(true))
 	return key
 
 
-## Removes [param key]; one undo step. False when no such item.
+## Removes [param key]; one undo step. False when no such item, or the list is one of [constant FIXED_LISTS].
 func remove(list: String, key: String) -> bool:
-	if index_of(list, key) < 0:
+	if FIXED_LISTS.has(list) or index_of(list, key) < 0:
 		return false
 	put(list, key, null)
 	return true
@@ -235,10 +247,18 @@ static func arr(p: Vector3) -> Array:
 	return [snappedf(p.x, 0.0001), snappedf(p.y, 0.0001), snappedf(p.z, 0.0001)]
 
 
-## Where an item stands: `at` (spawns), `position` (control points), `origin` (entities), the brush centre (volumes).
+## The [method edit] fields that give a prop the physics [param phys] (an object, or anything else for a prop that stays put).
+## `phys_edit` is the author's word: the converter's regen obeys it over its own table.
+static func phys_fields(phys: Variant) -> Dictionary:
+	if phys is Dictionary and not (phys as Dictionary).is_empty():
+		return {"phys": (phys as Dictionary).duplicate(true), "phys_edit": (phys as Dictionary).duplicate(true)}
+	return {"phys": null, "phys_edit": false}
+
+
+## Where an item stands: `at` (spawns, props), `position` (control points), `origin` (entities), the brush centre (volumes).
 static func position_of(list: String, it: Dictionary) -> Vector3:
 	match list:
-		"spawns":
+		"spawns", "props":
 			return vec(it.get("at"))
 		"control_points":
 			return vec(it.get("position", it.get("origin")))
@@ -252,7 +272,7 @@ static func position_of(list: String, it: Dictionary) -> Vector3:
 ## every brush plane shifted for a volume).
 static func move_fields(list: String, it: Dictionary, p: Vector3) -> Dictionary:
 	match list:
-		"spawns":
+		"spawns", "props":
 			return {"at": arr(p)}
 		"control_points":
 			return {"position": arr(p), "origin": arr(p)}

@@ -4,7 +4,7 @@ extends Node
 ## [GSSpawnWorldCheck] rules against a fake level (floor at y 0 for |x| < 15, a wall at x 0 for |z| <= 5 up to 3 m).
 ## [code]godot --headless --path . res://examples/world_edit_selftest.tscn[/code]
 
-const CHECKS := 64
+const CHECKS := 74
 
 var _passed := 0
 var _failed := 0
@@ -23,6 +23,7 @@ func _ready() -> void:
 	_model()
 	_history()
 	_patch()
+	_props()
 	_source_format()
 	_checks()
 	_control_points()
@@ -162,6 +163,51 @@ func _patch() -> void:
 	r = GSSpawnWorldPatch.apply(_world(), {"format": GSSpawnWorldPatch.FORMAT, "version": 1, "ops": [
 		{"op": "set", "list": "spawns", "index": 0, "match": {"at": [99, 0, 99], "classname": "x"}, "set": {"team": "red"}, "unset": []}]})
 	_check((r["errors"] as PackedStringArray).size() == 1 and int(r["applied"]) == 0, "a set whose item is gone is an error, not a skip")
+
+
+## A converted map's props: static, physics and explosive, through undo, the edits file and a regen.
+func _props() -> void:
+	var barrel := {"kind": "barrel", "mass": 0.0, "health": 40.0, "material": "metal"}
+	var fresh := func() -> Dictionary:
+		var w := _world()
+		w["props"] = [{"model": "models/a.mdl", "at": [1, 0, 2], "yaw": 90}, {"model": "models/a.mdl", "at": [4, 0, 2], "phys": barrel.duplicate()},
+			{"model": "models/b.mdl", "at": [6, 0, 2]}]
+		return w
+	var doc := GSSpawnWorldDoc.new()
+	doc.open(fresh.call(), "test")
+	_check(GSSpawnWorldPatch.diff(doc)["ops"].is_empty(), "an untouched prop list has no ops")
+	_check(not doc.remove("props", "props#0") and doc.add("props", {"model": "c"}).is_empty() and doc.count("props") == 3, "a prop is neither added nor removed")
+	_check(GSSpawnWorldDoc.position_of("props", doc.item("props", "props#1")) == Vector3(4, 0, 2), "a prop stands at its `at`")
+	var bomb := barrel.duplicate()
+	bomb["explode"] = {"damage": 150.0, "radius": 6.0, "force": 12.0}
+	doc.edit("props", "props#0", GSSpawnWorldDoc.phys_fields(bomb))
+	doc.edit("props", "props#1", GSSpawnWorldDoc.phys_fields(null))
+	_check(doc.item("props", "props#0").has("phys") and not doc.item("props", "props#1").has("phys") and doc.item("props", "props#1")["phys_edit"] == false,
+		"one prop takes physics, another gives it up")
+	var path := "user://world_edit_props.edits.json"
+	GSSpawnWorldPatch.save_file(path, GSSpawnWorldPatch.diff(doc))
+	var patch := GSSpawnWorldPatch.load_file(path)
+	_check((patch["ops"] as Array).size() == 2, "only the two edited props are written")
+	# a regen that put another prop first still finds both
+	var again: Dictionary = fresh.call()
+	(again["props"] as Array).push_front({"model": "models/z.mdl", "at": [0, 0, 0]})
+	var res := GSSpawnWorldPatch.apply(again, patch)
+	var props := again["props"] as Array
+	_check(int(res["applied"]) == 2 and (res["errors"] as PackedStringArray).is_empty() and GSSpawnWorldPatch.same(props[1]["phys"], bomb)
+		and GSSpawnWorldPatch.same(props[1]["phys_edit"], bomb) and not props[2].has("phys") and props[2]["phys_edit"] == false, "the saved edits apply to a reordered regen")
+	_check(int(GSSpawnWorldPatch.apply(again, patch)["already"]) == 2, "applying them again changes nothing")
+	# the short forms: `phys` alone, and `phys` unset
+	var short: Dictionary = fresh.call()
+	GSSpawnWorldPatch.apply(short, {"format": "gs-world-edits", "version": 1, "ops": [
+		{"op": "set", "list": "props", "index": 2, "match": {"model": "models/b.mdl"}, "set": {"phys": barrel}},
+		{"op": "set", "list": "props", "index": 1, "match": {"at": [4, 0, 2]}, "unset": ["phys"]}]})
+	_check(GSSpawnWorldPatch.same(short["props"][2]["phys_edit"], barrel) and short["props"][1]["phys_edit"] == false and not short["props"][1].has("phys"),
+		"an op with only `phys` also writes `phys_edit`")
+	res = GSSpawnWorldPatch.apply(short, {"format": "gs-world-edits", "version": 1, "ops": [{"op": "remove", "list": "props", "index": 0, "match": {"model": "models/a.mdl"}}]})
+	_check((res["errors"] as PackedStringArray).size() == 1 and (short["props"] as Array).size() == 3, "removing a prop is a loud error")
+	doc.undo()
+	doc.undo()
+	_check(GSSpawnWorldPatch.diff(doc)["ops"].is_empty(), "undo puts the props back as they were converted")
 
 
 func _source_format() -> void:
