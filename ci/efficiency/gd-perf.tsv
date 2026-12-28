@@ -24,9 +24,6 @@ addons/gs_spawn/core/gs_spawn_request.gd::<members>::untyped_array	1
 addons/gs_spawn/core/gs_spawn_request.gd::make::untyped_array	1
 addons/gs_spawn/core/gs_spawn_site.gd::<members>::untyped_array	1
 addons/gs_spawn/core/gs_spawn_watch.gd::<members>::untyped_array	5
-addons/gs_spawn/core/gs_spawn_watch.gd::_sample::alloc	2
-addons/gs_spawn/core/gs_spawn_watch.gd::_sample::dynamic_call	2
-addons/gs_spawn/core/gs_spawn_watch.gd::_sample::untyped_array	1
 addons/gs_spawn/core/gs_spawn_watch.gd::advance::alloc	1
 addons/gs_spawn/core/gs_spawn_watch.gd::describe_lines::untyped_array	1
 addons/gs_spawn/core/gs_spawn_watch.gd::kind_stats::untyped_array	1

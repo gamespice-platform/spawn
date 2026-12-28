@@ -17,9 +17,6 @@ const ACTIONS := "ignore,nudge,teleport,despawn,kill"
 ## Most movers sampled in one advance; 0 is the share that keeps every mover on its period.
 @export_range(0, 100000, 1) var max_per_tick: int = 0
 
-## Microseconds one advance may spend before it stops and carries on next tick. 0 is no cap.
-@export_range(0, 1000000, 1) var budget_usec: int = 2000
-
 ## Seconds between the navigation and reachability callables for one mover.
 @export_range(0.1, 60.0, 0.1) var probe_sec: float = 2.0
 

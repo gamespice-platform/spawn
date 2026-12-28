@@ -31,10 +31,6 @@ addons/gs_spawn/core/gs_spawn_site.gd::position_2d::hot_gdscript	1
 addons/gs_spawn/core/gs_spawn_site.gd::sample::hot_gdscript	8
 addons/gs_spawn/core/gs_spawn_site.gd::sample_2d::hot_gdscript	2
 addons/gs_spawn/core/gs_spawn_verdict.gd::category_name::hot_gdscript	7
-addons/gs_spawn/core/gs_spawn_watch.gd::_note_spot::hot_gdscript	3
-addons/gs_spawn/core/gs_spawn_watch.gd::_sample::hot_gdscript	47
-addons/gs_spawn/core/gs_spawn_watch.gd::_since::hot_gdscript	3
-addons/gs_spawn/core/gs_spawn_watch.gd::_verdict::hot_gdscript	8
 addons/gs_spawn/core/gs_spawn_watch.gd::advance::hot_gdscript	26
 addons/gs_spawn/core/gs_spawn_watch.gd::ever_stuck_count::hot_gdscript	1
 addons/gs_spawn/core/gs_spawn_watch.gd::forget::hot_gdscript	8

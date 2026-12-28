@@ -6,7 +6,6 @@ extends "res://examples/selftest/selftest_base.gd"
 func _watch_rules() -> GSSpawnCullRules:
 	var r := GSSpawnCullRules.new()
 	r.enabled = true
-	r.budget_usec = 0
 	r.far_sec = 5.0
 	return r
 
@@ -107,12 +106,6 @@ func _test_watch() -> void:
 	_check(per_tick < 30000.0, "1000 movers: report plus advance averages under 30 ms (%.0f us)" % per_tick)
 	_check(big.samples >= 1000 * 3, "and every mover is still sampled each period (%d samples, %d verdicts)" % [big.samples, lost_count])
 
-	var tight := _watch_rules()
-	tight.budget_usec = 1
-	var capped := GSSpawnWatch.new(tight)
-	_drive(capped, many, 1.0, mover2)
-	_check(capped.budget_trips > 0, "a tiny budget cuts a tick short and counts it")
-
 
 func _test_cull() -> void:
 	_section("Cull decisions")
@@ -195,35 +188,22 @@ func _test_cull() -> void:
 	_check(nudged.size() == 2 and removed == ["pinned"], "end to end: a pinned mover is nudged twice, then despawned once (%d, %d)" % [nudged.size(), removed.size()])
 
 
-const WatchRows := preload("res://addons/gs_spawn/core/gs_spawn_watch_rows.gd")
-
-
 func _same_verdict(a: GSSpawnVerdict, b: GSSpawnVerdict) -> bool:
 	return a.id == b.id and a.kind == b.kind and a.category == b.category \
 		and a.seconds == b.seconds and a.position == b.position and a.time == b.time
 
 
-## The watch on GameSpice Sim's rows beside the script's over one horde: walkers, standers, fallers, some leaving and
+## A watch told of one mover at a time beside one told of the whole horde: walkers, standers, fallers, some leaving and
 ## some joining, with the game's own probes set.
 func _test_watch_rows() -> void:
-	_section("Mover watch on native rows")
+	_section("Mover watch, by the mover and by the horde")
 	var rules := _watch_rules()
 	rules.off_nav_sec = 1.0
-	var rows := WatchRows.make(rules)
-	WatchRows.native = false
-	_check(WatchRows.make(rules) == null, "switched off, there is none")
-	WatchRows.native = true
-
-	if rows == null:
-		_check(OS.has_environment("CI") or not ClassDB.class_exists(WatchRows.NATIVE), "no library: the script's watch is the one in use")
-
-		for _i in 3: _check(true, "no library: native rows not compared")
-		return
-
-	var script := GSSpawnWatch.new(rules)
+	var rows := GSSpawnWatch.new(rules)
+	var single := GSSpawnWatch.new(rules)
 	var probes := [0, 0]
 
-	for w: GSSpawnWatch in [script, rows]:
+	for w: GSSpawnWatch in [single, rows]:
 		w.nav_distance_fn = func(p: Vector3) -> float: return 9.0 if p.x > 40.0 else 0.0
 		w.reachable_fn = func(p: Vector3) -> bool:
 			probes[int(w == rows)] += 1
@@ -253,14 +233,14 @@ func _test_watch_rows() -> void:
 			elif id % 3 == 0:
 				places[id] += Vector3(rng.randf_range(-0.2, 0.3), -0.2 if id % 21 == 0 else 0.0, 0.05)
 
-		script.set_players(players)
+		single.set_players(players)
 		rows.set_players(players)
 
 		for id: int in places:
-			script.report(id, places[id], &"special" if id % 5 == 0 else &"common", id % 4 != 0)
+			single.report(id, places[id], &"special" if id % 5 == 0 else &"common", id % 4 != 0)
 
 		for id in left:
-			script.forget(id)
+			single.forget(id)
 
 		var wanted: PackedInt64Array = rows.open(PackedInt64Array(places.keys()), dt)
 		var at := PackedVector3Array()
@@ -272,7 +252,7 @@ func _test_watch_rows() -> void:
 			goals.append(int(id % 4 != 0))
 			kinds.append(&"special" if id % 5 == 0 else &"common")
 
-		var a := script.advance(dt)
+		var a := single.advance(dt)
 		var b: Array[GSSpawnVerdict] = rows.judge(at, goals, kinds)
 		verdicts += a.size()
 		same = same and a.size() == b.size()
@@ -282,6 +262,6 @@ func _test_watch_rows() -> void:
 
 	_check(same and verdicts > 100, "the same verdicts in the same order (%d)" % verdicts)
 	_check(probes[0] > 0 and probes[0] == probes[1], "the game's own probes are asked as often (%d and %d)" % probes)
-	_check(script.kind_stats() == rows.kind_stats() and script.ever_stuck_count() == rows.ever_stuck_count()
-		and script.tracked() == rows.tracked() and script.samples == rows.samples, "and the same tallies")
-	_check(script.worst_spots() == rows.worst_spots(), "and the same worst spots")
+	_check(single.kind_stats() == rows.kind_stats() and single.ever_stuck_count() == rows.ever_stuck_count()
+		and single.tracked() == rows.tracked() and single.samples == rows.samples, "and the same tallies")
+	_check(single.worst_spots() == rows.worst_spots(), "and the same worst spots")

@@ -2,50 +2,46 @@ class_name GSSpawnWatch
 extends RefCounted
 
 ## Finds movers that are stuck, off the navigation, fallen out, cut off or lost; decides nothing.
-## `gs_spawn_watch_rows.gd` is the same watch with its rows in GameSpice Sim, for a whole horde at once.
+## The rows and rules are GameSpice Sim's (`GSSimSpawnWatch`), two calls a tick; without the library nothing is found and
+## the log says so once. A host tells it of one mover at a time ([method report], [method advance]), or of a whole horde
+## ([method open], [method judge]), which asks only for the movers whose sample is due. One watch takes one of the two.
 
-const SPOTS_KEPT := 64
+const NATIVE := &"GSSimSpawnWatch"
+const WITHOUT := "stuck, fallen and lost movers are not found"
 
 var rules: GSSpawnCullRules = GSSpawnCullRules.new()
 ## (position: Vector3) -> float, metres from the navigation. Unset skips the off-nav verdict.
 var nav_distance_fn: Callable = Callable()
 ## (position: Vector3) -> bool, whether any living player has a path to it. Unset skips unreachable.
 var reachable_fn: Callable = Callable()
-## The watch's clock, advanced by advance().
+## The watch's clock, advanced by [method advance] or [method open].
 var now: float = 0.0
 var samples: int = 0
-var budget_trips: int = 0
 var max_visited: int = 0
 var last_advance_usec: int = 0
 var max_advance_usec: int = 0
 
-var _tracks: Dictionary = {}
-var _order: Array = []
-var _cursor: int = 0
+var _rows: Object
 var _players: PackedVector3Array = PackedVector3Array()
-var _kinds: Dictionary = {}
-var _spots: Dictionary = {}
-var _ever_stuck: Dictionary = {}
+var _kind_names: Array[StringName] = []
+var _wanted := PackedInt64Array()
 
-
-class Track extends RefCounted:
-	var index: int = 0
-	var kind: StringName = &""
-	var position: Vector3 = Vector3.ZERO
-	var has_goal: bool = false
-	var anchor: Vector3 = Vector3.ZERO
-	var anchor_time: float = 0.0
-	var last_sample: float = 0.0
-	var last_probe: float = -1e9
-	var off_nav_since: float = -1.0
-	var unreachable_since: float = -1.0
-	var far_since: float = -1.0
-	var stuck_run: float = 0.0
+# The movers told of by [method report]: a slot each, and a number for the native rows, which know no other ids.
+var _slots: Dictionary = {}
+var _ids: Array = []
+var _slot_of: Dictionary = {}
+var _numbers := PackedInt64Array()
+var _at := PackedVector3Array()
+var _goals := PackedByteArray()
+var _kinds: Array[StringName] = []
+var _next := 1
 
 
 func _init(p_rules: GSSpawnCullRules = null) -> void:
 	if p_rules != null:
 		rules = p_rules
+
+	_rows = GSNativeHooks.make(NATIVE, WITHOUT)
 
 
 ## Positions of the living players, for the far and unreachable verdicts.
@@ -55,193 +51,200 @@ func set_players(positions: PackedVector3Array) -> void:
 
 ## One mover's state this tick; call for every live mover, it only stores.
 func report(id: Variant, position: Vector3, kind: StringName, has_goal: bool) -> void:
-	var tr: Track = _tracks.get(id)
+	var slot: int = _slots.get(id, -1)
 
-	if tr == null:
-		tr = Track.new()
-		tr.anchor = position
-		tr.anchor_time = now
-		tr.last_sample = now
-		tr.index = _order.size()
-		_order.append(id)
-		_tracks[id] = tr
-
-	tr.position = position
-	tr.kind = kind
-	tr.has_goal = has_goal
-
-
-## Stop watching a mover that left the world.
-func forget(id: Variant) -> void:
-	var tr: Track = _tracks.get(id)
-
-	if tr == null:
+	if slot >= 0:
+		_at[slot] = position
+		_goals[slot] = int(has_goal)
+		_kinds[slot] = kind
 		return
 
-	var last: Variant = _order.back()
-	_order[tr.index] = last
-	(_tracks[last] as Track).index = tr.index
-	_order.pop_back()
-	_tracks.erase(id)
+	_slots[id] = _ids.size()
+	_slot_of[_next] = _ids.size()
+	_ids.append(id)
+	_numbers.append(_next)
+	_at.append(position)
+	_goals.append(int(has_goal))
+	_kinds.append(kind)
+	_next += 1
 
 
-func tracked() -> int:
-	return _tracks.size()
+## Stop watching a mover that left the world. [method open] forgets by itself whoever it is no longer told of.
+func forget(id: Variant) -> void:
+	var slot: int = _slots.get(id, -1)
+
+	if slot < 0:
+		return
+
+	var last := _ids.size() - 1
+	_slot_of.erase(_numbers[slot])
+	_slots.erase(id)
+
+	if slot != last:
+		_ids[slot] = _ids[last]
+		_numbers[slot] = _numbers[last]
+		_at[slot] = _at[last]
+		_goals[slot] = _goals[last]
+		_kinds[slot] = _kinds[last]
+		_slots[_ids[slot]] = slot
+		_slot_of[_numbers[slot]] = slot
+
+	_ids.resize(last)
+	_numbers.resize(last)
+	_at.resize(last)
+	_goals.resize(last)
+	_kinds.resize(last)
 
 
-## Advance the clock and sample this tick's share of movers; returns the verdicts found.
+## Advance the clock and sample this tick's share of the reported movers; returns the verdicts found.
 func advance(delta: float) -> Array[GSSpawnVerdict]:
-	var out: Array[GSSpawnVerdict] = []
+	var at := PackedVector3Array()
+	var goals := PackedByteArray()
+	var kinds: Array[StringName] = []
+
+	for number in open(_numbers, delta):
+		var slot: int = _slot_of[number]
+		at.append(_at[slot])
+		goals.append(_goals[slot])
+		kinds.append(_kinds[slot])
+
+	var out := judge(at, goals, kinds)
+
+	for v in out:
+		v.id = _ids[_slot_of[v.id]]
+
+	return out
+
+
+## The first half of a tick: [param ids] are every living mover. Returns the ids [method judge] wants to hear about.
+func open(ids: PackedInt64Array, delta: float) -> PackedInt64Array:
+	var t0 := Time.get_ticks_usec()
 	now += delta
 
-	if not rules.enabled or _order.is_empty():
+	if _rows == null:
+		return PackedInt64Array()
+
+	var _set: bool = _rows.set_rules(PackedFloat64Array([1.0 if rules.enabled else 0.0, rules.sample_sec, rules.max_per_tick,  # perf-lint: allow dynamic_call one call a tick
+		rules.kill_y, rules.stuck_radius, rules.stuck_sec, rules.probe_sec, rules.off_nav_sec, rules.unreachable_sec,
+		rules.far_distance, rules.far_sec]))
+	_wanted = _rows.open(ids, delta)  # perf-lint: allow dynamic_call one call for the whole horde
+	last_advance_usec = Time.get_ticks_usec() - t0
+	return _wanted
+
+
+## The ids the last [method open] was no longer told of.
+func gone() -> PackedInt64Array:
+	return _rows.gone() if _rows != null else PackedInt64Array()  # perf-lint: allow dynamic_call one call a tick
+
+
+## The second half: for each id [method open] returned, where it is, whether it has somewhere to go (1 or 0) and its kind.
+func judge(at: PackedVector3Array, goals: PackedByteArray, kinds: Array[StringName]) -> Array[GSSpawnVerdict]:
+	var out: Array[GSSpawnVerdict] = []
+
+	if _wanted.is_empty() or at.size() != _wanted.size():
 		return out
 
 	var t0 := Time.get_ticks_usec()
-	var quota := ceili(float(_order.size()) * delta / rules.sample_sec) + 1
+	var numbers := PackedByteArray()
 
-	if rules.max_per_tick > 0:
-		quota = mini(quota, rules.max_per_tick)
+	for kind in kinds:
+		var number := _kind_names.find(kind)
 
-	quota = mini(quota, _order.size())
-	var visited := 0
+		if number < 0:
+			number = _kind_names.size()
+			_kind_names.append(kind)
 
-	while visited < quota:
-		if _cursor >= _order.size():
-			_cursor = 0
+		numbers.append(number)
 
-		var tr: Track = _tracks[_order[_cursor]]
-		var id: Variant = _order[_cursor]
-		_cursor += 1
-		visited += 1
+	var due: int = _rows.due()  # perf-lint: allow dynamic_call one call a tick
+	var flags := _probe(at, goals) if nav_distance_fn.is_valid() or reachable_fn.is_valid() else goals
+	var found: PackedFloat64Array = _rows.judge(at, flags, numbers, _players)  # perf-lint: allow dynamic_call one call for every sample of the tick
+	samples += due
+	max_visited = maxi(max_visited, due)
 
-		if now - tr.last_sample >= rules.sample_sec - 0.0001:
-			_sample(id, tr, out)
+	for i in range(0, found.size(), 3):
+		var row := int(found[i])
+		var v := GSSpawnVerdict.new()
+		v.id = _wanted[row]
+		v.kind = kinds[row]
+		v.category = int(found[i + 1])
+		v.seconds = found[i + 2]
+		v.position = at[row]
+		v.time = now
+		out.append(v)
 
-		if rules.budget_usec > 0 and Time.get_ticks_usec() - t0 > rules.budget_usec:
-			budget_trips += 1
-			break
-
-	max_visited = maxi(max_visited, visited)
-	last_advance_usec = Time.get_ticks_usec() - t0
+	last_advance_usec += Time.get_ticks_usec() - t0
 	max_advance_usec = maxi(max_advance_usec, last_advance_usec)
 	return out
 
 
-func _sample(id: Variant, tr: Track, out: Array[GSSpawnVerdict]) -> void:
-	var dt := now - tr.last_sample
-	tr.last_sample = now
-	samples += 1
-	var pos := tr.position
+## [param goals] with the answers of the game's own probes added, for the rows whose turn it is.
+func _probe(at: PackedVector3Array, goals: PackedByteArray) -> PackedByteArray:
+	var flags := goals.duplicate()
+	var probing: PackedByteArray = _rows.probing()  # perf-lint: allow dynamic_call one call a tick
 
-	if not pos.is_finite() or pos.y < rules.kill_y:
-		out.append(_verdict(id, tr, GSSpawnVerdict.Category.FELL_OUT, 0.0))
-		return
+	for i in probing.size():
+		var pos := at[i]
 
-	var k: Dictionary = _kinds.get(tr.kind, {})
-
-	if k.is_empty():
-		k = {"goal_sec": 0.0, "stuck_sec": 0.0, "longest": 0.0}
-		_kinds[tr.kind] = k
-
-	if tr.has_goal:
-		k["goal_sec"] += dt
-
-	if not tr.has_goal or pos.distance_to(tr.anchor) > rules.stuck_radius:
-		tr.anchor = pos
-		tr.anchor_time = now
-		tr.stuck_run = 0.0
-	else:
-		var held := now - tr.anchor_time
-
-		if held >= rules.stuck_sec:
-			k["stuck_sec"] += dt
-			k["longest"] = maxf(k["longest"], held)
-			_ever_stuck[id] = true
-			_note_spot(pos)
-			out.append(_verdict(id, tr, GSSpawnVerdict.Category.STUCK, held))
-
-	if now - tr.last_probe >= rules.probe_sec:
-		tr.last_probe = now
+		if probing[i] == 0 or not pos.is_finite() or pos.y < rules.kill_y:
+			continue
 
 		if nav_distance_fn.is_valid():
-			var off: bool = float(nav_distance_fn.call(pos)) > rules.off_nav_distance
-			tr.off_nav_since = _since(tr.off_nav_since, off)
+			flags[i] |= 2 | (4 if float(nav_distance_fn.call(pos)) > rules.off_nav_distance else 0)
 
 		if reachable_fn.is_valid() and not _players.is_empty():
-			var blocked: bool = not bool(reachable_fn.call(pos))
-			tr.unreachable_since = _since(tr.unreachable_since, blocked)
+			flags[i] |= 8 | (0 if bool(reachable_fn.call(pos)) else 16)
 
-	if tr.off_nav_since >= 0.0 and now - tr.off_nav_since >= rules.off_nav_sec:
-		out.append(_verdict(id, tr, GSSpawnVerdict.Category.OFF_NAV, now - tr.off_nav_since))
-
-	if tr.unreachable_since >= 0.0 and now - tr.unreachable_since >= rules.unreachable_sec:
-		out.append(_verdict(id, tr, GSSpawnVerdict.Category.UNREACHABLE, now - tr.unreachable_since))
-
-	var lost := false
-
-	if not _players.is_empty():
-		lost = true
-
-		for p in _players:
-			if pos.distance_squared_to(p) <= rules.far_distance * rules.far_distance:
-				lost = false
-				break
-
-	tr.far_since = _since(tr.far_since, lost)
-
-	if tr.far_since >= 0.0 and now - tr.far_since >= rules.far_sec:
-		out.append(_verdict(id, tr, GSSpawnVerdict.Category.FAR, now - tr.far_since))
+	return flags
 
 
-func _since(since: float, bad: bool) -> float:
-	if not bad:
-		return -1.0
+## Movers reported and not forgotten, or told of in the last [method open].
+func tracked() -> int:
+	if not _ids.is_empty() or _rows == null:
+		return _ids.size()
 
-	return now if since < 0.0 else since
-
-
-func _verdict(id: Variant, tr: Track, category: int, seconds: float) -> GSSpawnVerdict:
-	var v := GSSpawnVerdict.new()
-	v.id = id
-	v.kind = tr.kind
-	v.category = category
-	v.seconds = seconds
-	v.position = tr.position
-	v.time = now
-	return v
-
-
-func _note_spot(pos: Vector3) -> void:
-	var cell := Vector3(snappedf(pos.x, 4.0), 0.0, snappedf(pos.z, 4.0))
-
-	if _spots.has(cell) or _spots.size() < SPOTS_KEPT:
-		_spots[cell] = int(_spots.get(cell, 0)) + 1
+	return _rows.tracked()  # perf-lint: allow dynamic_call a readout
 
 
 ## Seconds with a goal, seconds stuck and the longest stretch, per kind.
 func kind_stats() -> Dictionary:
-	return _kinds.duplicate(true)
+	var out := {}
+
+	if _rows == null:
+		return out
+
+	var stats: PackedFloat64Array = _rows.kind_stats()  # perf-lint: allow dynamic_call a readout
+
+	for i in range(0, stats.size(), 4):
+		out[_kind_names[int(stats[i])]] = {"goal_sec": stats[i + 1], "stuck_sec": stats[i + 2], "longest": stats[i + 3]}
+
+	return out
 
 
 func ever_stuck_count() -> int:
-	return _ever_stuck.size()
+	return _rows.ever_stuck() if _rows != null else 0  # perf-lint: allow dynamic_call a readout
 
 
 ## The worst stuck spots, rounded to 4 m, as [cell, count] pairs, worst first.
 func worst_spots(limit: int = 5) -> Array:
 	var pairs: Array = []
 
-	for cell in _spots:
-		pairs.append([cell, _spots[cell]])
+	if _rows == null:
+		return pairs
+
+	var spots: PackedVector3Array = _rows.spots()  # perf-lint: allow dynamic_call a readout
+	var counts: PackedInt64Array = _rows.spot_counts()  # perf-lint: allow dynamic_call a readout
+
+	for i in spots.size():
+		pairs.append([spots[i], counts[i]])
 
 	pairs.sort_custom(func(a: Array, b: Array) -> bool: return a[1] > b[1])
 	return pairs.slice(0, limit)
 
 
 func describe() -> String:
-	return "GSSpawnWatch(%s, %d tracked, %d samples, %d budget trips, last %d us)" % [
-		"on" if rules.enabled else "off", tracked(), samples, budget_trips, last_advance_usec]
+	return "GSSpawnWatch(%s, %d tracked, %d samples, last %d us)" % [
+		"on" if rules.enabled else "off", tracked(), samples, last_advance_usec]
 
 
 func describe_lines() -> PackedStringArray:
