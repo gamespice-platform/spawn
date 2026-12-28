@@ -23,18 +23,7 @@ var max_advance_usec: int = 0
 
 var _rows: Object
 var _players: PackedVector3Array = PackedVector3Array()
-var _kind_names: Array[StringName] = []
 var _wanted := PackedInt64Array()
-
-# The movers told of by [method report]: a slot each, and a number for the native rows, which know no other ids.
-var _slots: Dictionary = {}
-var _ids: Array = []
-var _slot_of: Dictionary = {}
-var _numbers := PackedInt64Array()
-var _at := PackedVector3Array()
-var _goals := PackedByteArray()
-var _kinds: Array[StringName] = []
-var _next := 1
 
 
 func _init(p_rules: GSSpawnCullRules = null) -> void:
@@ -51,67 +40,31 @@ func set_players(positions: PackedVector3Array) -> void:
 
 ## One mover's state this tick; call for every live mover, it only stores.
 func report(id: Variant, position: Vector3, kind: StringName, has_goal: bool) -> void:
-	var slot: int = _slots.get(id, -1)
-
-	if slot >= 0:
-		_at[slot] = position
-		_goals[slot] = int(has_goal)
-		_kinds[slot] = kind
-		return
-
-	_slots[id] = _ids.size()
-	_slot_of[_next] = _ids.size()
-	_ids.append(id)
-	_numbers.append(_next)
-	_at.append(position)
-	_goals.append(int(has_goal))
-	_kinds.append(kind)
-	_next += 1
+	if _rows != null:
+		_rows.report(id, position, kind, has_goal)  # perf-lint: allow dynamic_call gs-sim holds the rows
 
 
 ## Stop watching a mover that left the world. [method open] forgets by itself whoever it is no longer told of.
 func forget(id: Variant) -> void:
-	var slot: int = _slots.get(id, -1)
-
-	if slot < 0:
-		return
-
-	var last := _ids.size() - 1
-	_slot_of.erase(_numbers[slot])
-	_slots.erase(id)
-
-	if slot != last:
-		_ids[slot] = _ids[last]
-		_numbers[slot] = _numbers[last]
-		_at[slot] = _at[last]
-		_goals[slot] = _goals[last]
-		_kinds[slot] = _kinds[last]
-		_slots[_ids[slot]] = slot
-		_slot_of[_numbers[slot]] = slot
-
-	_ids.resize(last)
-	_numbers.resize(last)
-	_at.resize(last)
-	_goals.resize(last)
-	_kinds.resize(last)
+	if _rows != null:
+		_rows.forget(id)  # perf-lint: allow dynamic_call gs-sim holds the rows
 
 
 ## Advance the clock and sample this tick's share of the reported movers; returns the verdicts found.
 func advance(delta: float) -> Array[GSSpawnVerdict]:
-	var at := PackedVector3Array()
-	var goals := PackedByteArray()
-	var kinds: Array[StringName] = []
+	var t0 := Time.get_ticks_usec()
+	now += delta
 
-	for number in open(_numbers, delta):
-		var slot: int = _slot_of[number]
-		at.append(_at[slot])
-		goals.append(_goals[slot])
-		kinds.append(_kinds[slot])
+	if _rows == null:
+		return []
 
-	var out := judge(at, goals, kinds)
+	_tell_rules()
+	var found: Array = _rows.advance(delta, _players, nav_distance_fn, rules.off_nav_distance, reachable_fn)  # perf-lint: allow dynamic_call one call a tick
+	_count(t0)
+	var out: Array[GSSpawnVerdict] = []
 
-	for v in out:
-		v.id = _ids[_slot_of[v.id]]
+	for row: Array in found:
+		out.append(_verdict(row[0], row))
 
 	return out
 
@@ -124,9 +77,7 @@ func open(ids: PackedInt64Array, delta: float) -> PackedInt64Array:
 	if _rows == null:
 		return PackedInt64Array()
 
-	var _set: bool = _rows.set_rules(PackedFloat64Array([1.0 if rules.enabled else 0.0, rules.sample_sec, rules.max_per_tick,  # perf-lint: allow dynamic_call one call a tick
-		rules.kill_y, rules.stuck_radius, rules.stuck_sec, rules.probe_sec, rules.off_nav_sec, rules.unreachable_sec,
-		rules.far_distance, rules.far_sec]))
+	_tell_rules()
 	_wanted = _rows.open(ids, delta)  # perf-lint: allow dynamic_call one call for the whole horde
 	last_advance_usec = Time.get_ticks_usec() - t0
 	return _wanted
@@ -145,65 +96,45 @@ func judge(at: PackedVector3Array, goals: PackedByteArray, kinds: Array[StringNa
 		return out
 
 	var t0 := Time.get_ticks_usec()
-	var numbers := PackedByteArray()
+	var found: Array = _rows.judge(at, goals, kinds, _players, nav_distance_fn, rules.off_nav_distance, reachable_fn)  # perf-lint: allow dynamic_call one call for every sample of the tick
+	_count(t0 - last_advance_usec)
 
-	for kind in kinds:
-		var number := _kind_names.find(kind)
+	for row: Array in found:
+		out.append(_verdict(_wanted[row[0]], row))
 
-		if number < 0:
-			number = _kind_names.size()
-			_kind_names.append(kind)
-
-		numbers.append(number)
-
-	var due: int = _rows.due()  # perf-lint: allow dynamic_call one call a tick
-	var flags := _probe(at, goals) if nav_distance_fn.is_valid() or reachable_fn.is_valid() else goals
-	var found: PackedFloat64Array = _rows.judge(at, flags, numbers, _players)  # perf-lint: allow dynamic_call one call for every sample of the tick
-	samples += due
-	max_visited = maxi(max_visited, due)
-
-	for i in range(0, found.size(), 3):
-		var row := int(found[i])
-		var v := GSSpawnVerdict.new()
-		v.id = _wanted[row]
-		v.kind = kinds[row]
-		v.category = int(found[i + 1])
-		v.seconds = found[i + 2]
-		v.position = at[row]
-		v.time = now
-		out.append(v)
-
-	last_advance_usec += Time.get_ticks_usec() - t0
-	max_advance_usec = maxi(max_advance_usec, last_advance_usec)
 	return out
 
 
-## [param goals] with the answers of the game's own probes added, for the rows whose turn it is.
-func _probe(at: PackedVector3Array, goals: PackedByteArray) -> PackedByteArray:
-	var flags := goals.duplicate()
-	var probing: PackedByteArray = _rows.probing()  # perf-lint: allow dynamic_call one call a tick
+func _tell_rules() -> void:
+	var _set: bool = _rows.set_rules(PackedFloat64Array([1.0 if rules.enabled else 0.0, rules.sample_sec, rules.max_per_tick,  # perf-lint: allow dynamic_call one call a tick
+		rules.kill_y, rules.stuck_radius, rules.stuck_sec, rules.probe_sec, rules.off_nav_sec, rules.unreachable_sec,
+		rules.far_distance, rules.far_sec]))
 
-	for i in probing.size():
-		var pos := at[i]
 
-		if probing[i] == 0 or not pos.is_finite() or pos.y < rules.kill_y:
-			continue
+## The tick's own time and share, after its samples were judged.
+func _count(t0: int) -> void:
+	var due: int = _rows.due()  # perf-lint: allow dynamic_call one call a tick
+	samples += due
+	max_visited = maxi(max_visited, due)
+	last_advance_usec = Time.get_ticks_usec() - t0
+	max_advance_usec = maxi(max_advance_usec, last_advance_usec)
 
-		if nav_distance_fn.is_valid():
-			flags[i] |= 2 | (4 if float(nav_distance_fn.call(pos)) > rules.off_nav_distance else 0)
 
-		if reachable_fn.is_valid() and not _players.is_empty():
-			flags[i] |= 8 | (0 if bool(reachable_fn.call(pos)) else 16)
-
-	return flags
+## A native verdict row (`[_, kind, category, seconds, position]`) about [param id].
+func _verdict(id: Variant, row: Array) -> GSSpawnVerdict:
+	var v := GSSpawnVerdict.new()
+	v.id = id
+	v.kind = row[1]
+	v.category = row[2]
+	v.seconds = row[3]
+	v.position = row[4]
+	v.time = now
+	return v
 
 
 ## Movers reported and not forgotten, or told of in the last [method open].
 func tracked() -> int:
-	if not _ids.is_empty() or _rows == null:
-		return _ids.size()
-
-	return _rows.tracked()  # perf-lint: allow dynamic_call a readout
+	return _rows.tracked() if _rows != null else 0  # perf-lint: allow dynamic_call a readout
 
 
 ## Seconds with a goal, seconds stuck and the longest stretch, per kind.
@@ -216,7 +147,7 @@ func kind_stats() -> Dictionary:
 	var stats: PackedFloat64Array = _rows.kind_stats()  # perf-lint: allow dynamic_call a readout
 
 	for i in range(0, stats.size(), 4):
-		out[_kind_names[int(stats[i])]] = {"goal_sec": stats[i + 1], "stuck_sec": stats[i + 2], "longest": stats[i + 3]}
+		out[_rows.kind_name(int(stats[i]))] = {"goal_sec": stats[i + 1], "stuck_sec": stats[i + 2], "longest": stats[i + 3]}
 
 	return out
 
