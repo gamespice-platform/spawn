@@ -4,6 +4,12 @@ Decides where players, NPCs and props enter the world, and why that place rather
 
 GameSpice addon, MIT licence, built with Claude Code. Its headless tests are `examples/spawn_selftest.tscn` and `examples/entity_spawner_selftest.tscn`. The games in [Zee's Games](https://zeesgames.com) are built on GameSpice and run on live servers, so spawn choices here are made in real matches. Bug reports go to the [issue tracker](https://github.com/gamespice-platform/spawn/issues).
 
+## What it looks like
+
+![Spawn protection bubbles on two of three bodies](https://raw.githubusercontent.com/gamespice-platform/spawn/main/docs/spawn.jpg)
+
+Spawn protection bubbles on two of three bodies, in a demo scene with placeholder data.
+
 ## What it does
 
 | Feature | State |
