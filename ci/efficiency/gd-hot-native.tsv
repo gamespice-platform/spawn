@@ -40,7 +40,6 @@ addons/gs_spawn/edit/gs_spawn_check_view.gd::_place_label::hot_gdscript	45
 addons/gs_spawn/edit/gs_spawn_check_view.gd::_process::hot_gdscript	15
 addons/gs_spawn/edit/gs_spawn_check_view.gd::_slide_clear::hot_gdscript	5
 addons/gs_spawn/edit/gs_spawn_check_view.gd::spread_labels::hot_gdscript	13
-addons/gs_spawn/nodes/gs_spawn_bubble_3d.gd::_process::hot_gdscript	4
 addons/gs_spawn/runtime/gs_entity_spawner.gd::_capped::hot_gdscript	12
 addons/gs_spawn/runtime/gs_entity_spawner.gd::_delay::hot_gdscript	3
 addons/gs_spawn/runtime/gs_entity_spawner.gd::_drop::hot_gdscript	3
