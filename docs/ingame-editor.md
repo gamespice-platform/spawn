@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # In-game map editor
 
 Admins and solo players edit a running map from inside the game: aim, press the toggle, place and shape spawn points, and later weapon spawns, zones and timers. This page is the design; `map-data-tools.md` is the older plan for the admin commands it builds on.

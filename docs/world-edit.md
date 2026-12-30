@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 The data side of the in-game map editor: open a converted map's world, change its spawns, control points, lockers and entities, check the result, and export the change as a patch a maps repo commits. The overlay, commands and capture live in GameSpice Game (`GSGameMapEditMode`); this addon holds only values, so every rule runs in a headless suite.
 
 ## What is edited

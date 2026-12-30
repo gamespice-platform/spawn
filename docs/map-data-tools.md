@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Map data tools: spawns, stragglers, soak tests and sharing
 
 The plan for six connected pieces: a headless bot soak test per game, automatic culling of stuck or lost movers, in-game admin editing of player and NPC spawn points, spawn strategies that spread players over the whole map, one store for a map's spawns and navigation (disk or remote), and one JSON file that carries all of it between servers. This file is the design; the work is filed as nightly tasks named in each section.
