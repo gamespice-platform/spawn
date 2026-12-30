@@ -68,6 +68,9 @@ var _index := 0
 var _spawn_total := 0
 var _empty_reported := false
 
+## The clock of every spawner ([code]GSSimSpawnClock[/code]).
+static var _native: RefCounted = GSNativeHooks.make(&"GSSimSpawnClock", "entity spawners make nothing")
+
 
 func _init(p_id: StringName = &"", p_seed: int = 0) -> void:
 	id = p_id
@@ -135,35 +138,7 @@ func notify_removed(entity: Variant, reason: StringName = &"picked_up") -> void:
 
 ## Moves the clock on by [param delta] seconds and spawns what is due. Returns the entities made.
 func advance(delta: float) -> Array:
-	var made: Array = []
-	_clock += maxf(delta, 0.0)
-	if not is_active():
-		return made
-	_sweep()
-	if respawn == RESPAWN_TRIGGER:
-		while _triggers > 0 and _alive.size() < max_alive:
-			_triggers -= 1
-			_try_spawn(made)
-		return made
-	if not _started:
-		if _clock < initial_delay:
-			return made
-		_started = true
-		_next_timer = _clock + _delay(interval)
-		for i in range(mini(count, max_alive)):
-			_try_spawn(made)
-	if respawn == RESPAWN_PICKUP:
-		_due.sort()
-		while not _due.is_empty() and _due[0] <= _clock:
-			if _alive.size() >= max_alive:
-				break
-			_due.remove_at(0)
-			_try_spawn(made)
-	elif _clock >= _next_timer:
-		if _alive.size() < max_alive:
-			_try_spawn(made)
-		_next_timer = _clock + _delay(interval)
-	return made
+	return _native.spawner(self, delta) if _native else []
 
 
 ## Removes every living entity (through [member remover] when set) and keeps the pool.
@@ -337,13 +312,12 @@ func _try_spawn(made: Array) -> void:
 	spawned.emit(entity, entry["id"])
 
 
-func _sweep() -> void:
-	for e in _alive.duplicate():
-		if typeof(e) == TYPE_OBJECT and not is_instance_valid(e):
-			_drop(_alive.find(e))
-			if respawn == RESPAWN_PICKUP:
-				_due.append(_clock + _delay(respawn_delay))
-			removed.emit(null, &"freed")
+## The entity at [param at] was freed behind the spawner's back: the clock tells of each one.
+func _on_freed(at: int) -> void:
+	_drop(at)
+	if respawn == RESPAWN_PICKUP:
+		_due.append(_clock + _delay(respawn_delay))
+	removed.emit(null, &"freed")
 
 
 func _drop(at: int) -> void:

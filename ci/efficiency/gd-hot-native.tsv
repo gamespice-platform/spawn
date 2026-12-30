@@ -14,7 +14,7 @@ addons/gs_spawn/core/gs_spawn_cull.gd::forget::hot_gdscript	1
 addons/gs_spawn/core/gs_spawn_cull.gd::process::hot_gdscript	11
 addons/gs_spawn/core/gs_spawn_decision.gd::action_name::hot_gdscript	7
 addons/gs_spawn/core/gs_spawn_protection.gd::_end::hot_gdscript	4
-addons/gs_spawn/core/gs_spawn_protection.gd::advance::hot_gdscript	13
+addons/gs_spawn/core/gs_spawn_protection.gd::advance::hot_gdscript	2
 addons/gs_spawn/core/gs_spawn_protection.gd::blocks::hot_gdscript	7
 addons/gs_spawn/core/gs_spawn_protection.gd::grant::hot_gdscript	16
 addons/gs_spawn/core/gs_spawn_protection.gd::is_protected::hot_gdscript	3
@@ -31,11 +31,8 @@ addons/gs_spawn/core/gs_spawn_site.gd::position_2d::hot_gdscript	1
 addons/gs_spawn/core/gs_spawn_site.gd::sample::hot_gdscript	8
 addons/gs_spawn/core/gs_spawn_site.gd::sample_2d::hot_gdscript	2
 addons/gs_spawn/core/gs_spawn_verdict.gd::category_name::hot_gdscript	7
-addons/gs_spawn/core/gs_spawn_watch.gd::advance::hot_gdscript	26
-addons/gs_spawn/core/gs_spawn_watch.gd::ever_stuck_count::hot_gdscript	1
-addons/gs_spawn/core/gs_spawn_watch.gd::forget::hot_gdscript	8
+addons/gs_spawn/core/gs_spawn_watch.gd::forget::hot_gdscript	2
 addons/gs_spawn/core/gs_spawn_watch.gd::set_players::hot_gdscript	1
-addons/gs_spawn/core/gs_spawn_watch.gd::tracked::hot_gdscript	1
 addons/gs_spawn/edit/gs_spawn_check_view.gd::_covered::hot_gdscript	4
 addons/gs_spawn/edit/gs_spawn_check_view.gd::_excluded::hot_gdscript	4
 addons/gs_spawn/edit/gs_spawn_check_view.gd::_pin_left::hot_gdscript	4
@@ -48,9 +45,8 @@ addons/gs_spawn/runtime/gs_entity_spawner.gd::_capped::hot_gdscript	12
 addons/gs_spawn/runtime/gs_entity_spawner.gd::_delay::hot_gdscript	3
 addons/gs_spawn/runtime/gs_entity_spawner.gd::_drop::hot_gdscript	3
 addons/gs_spawn/runtime/gs_entity_spawner.gd::_forget::hot_gdscript	4
-addons/gs_spawn/runtime/gs_entity_spawner.gd::_sweep::hot_gdscript	6
 addons/gs_spawn/runtime/gs_entity_spawner.gd::_try_spawn::hot_gdscript	31
-addons/gs_spawn/runtime/gs_entity_spawner.gd::advance::hot_gdscript	29
+addons/gs_spawn/runtime/gs_entity_spawner.gd::advance::hot_gdscript	1
 addons/gs_spawn/runtime/gs_entity_spawner.gd::alive_count::hot_gdscript	1
 addons/gs_spawn/runtime/gs_entity_spawner.gd::from_profile::hot_gdscript	8
 addons/gs_spawn/runtime/gs_entity_spawner.gd::is_active::hot_gdscript	5
