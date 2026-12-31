@@ -1,5 +1,5 @@
 class_name GSSpawnCheckView
-extends Node3D
+extends GSSimSpawnCheckViewNode
 
 ## Draws a [GSSpawnWorldDoc] and its [GSSpawnWorldCheck] result as bold labelled gizmos readable at 1080p: spawns a team-tinted disc and post (green good, magenta flagged) with an orange facing arrow, control points a filled radius ring and post, volumes tinted boxes, entities diamonds, a line between spawns that see each other.
 ## Each has a one-line billboard label ([method label_of]) just above its marker; the selected one is larger, keeps its colour, lists failed rules and wears a white ring. One [ArrayMesh] (fills, solids, lines) and a [Label3D] pool, rebuilt only by [method rebuild].
@@ -78,13 +78,6 @@ var _spread_cam := Transform3D()
 var _spread_dirty := true
 var _exclude: Array[Rect2] = []
 
-## Scratch for [method spread_labels], reused across calls: placed label rects, [label, screen rect] of every
-## gizmo in front of the camera, and [distance, label] rows.
-var _placed: Array[Rect2] = []
-var _gizmos: Array = []
-var _rows: Array = []
-
-
 func _ready() -> void:
 	for mat: StandardMaterial3D in [_fill_mat, _solid_mat, _line_mat]:
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -101,24 +94,6 @@ func _ready() -> void:
 	_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_instance)
 	add_child(_labels_root)
-
-
-func _process(delta: float) -> void:
-	if spread_hz <= 0.0 or not labels or _labels_root.get_child_count() == 0 or (_labels_root.get_child_count() < 2 and _exclude.is_empty()):
-		return
-	_spread_wait -= delta
-	if _spread_wait > 0.0:
-		return
-	_spread_wait = 1.0 / spread_hz
-	var cam := get_viewport().get_camera_3d() if get_viewport() != null else null
-	if cam == null:
-		return
-	var t := cam.global_transform
-	if not _spread_dirty and t.is_equal_approx(_spread_cam):
-		return
-	_spread_cam = t
-	_spread_dirty = false
-	spread_labels(cam)
 
 
 ## Screen rects (viewport pixels) a UI panel covers: a label that would overlap one is hidden rather
@@ -160,178 +135,6 @@ static func label_of(list: String, key: String, it: Dictionary, doc: GSSpawnWorl
 			var cls := str(it.get("classname", ""))
 			return "%s %d%s" % [cls if cls != "" else "entity", num, " (new)" if added else ""]
 	return key
-
-
-## Stacks overlapping labels on [param cam]'s screen: nearest keeps its place, later ones move up clear of them and off other gizmos (sideways while still touching the anchor). Into a [method set_screen_exclude] rect, a label slides left while touching its anchor.
-## A post top under the rect with the foot clear puts it below the gizmo; a whole item under it is pinned left of the rect at foot height, pointing right ([constant PIN_MARK]).
-## One still overlapping a rect is hidden. Returns how many labels moved.
-func spread_labels(cam: Camera3D) -> int:
-	var vp := cam.get_viewport()
-	if vp == null:
-		return 0
-	var vp_h := vp.get_visible_rect().size.y
-	# screen px per label px at a fixed_size label (its world size scales with view depth)
-	var k := 1.0
-	if cam.projection == Camera3D.PROJECTION_PERSPECTIVE:
-		k = vp_h / (2.0 * tan(deg_to_rad(cam.fov) * 0.5))
-	_placed.clear()
-	_reset_labels(cam)
-	var moved := 0
-	for row: Array in _rows:
-		moved += _place_label(cam, row[1] as Label3D, k, _placed, _gizmos)
-	return moved
-
-
-## Resets every label to its resting text and offset; refills [member _gizmos] and [member _rows] ([distance, label], nearest first).
-func _reset_labels(cam: Camera3D) -> void:
-	_gizmos.clear()
-	_rows.clear()
-	for child in _labels_root.get_children():
-		var l := child as Label3D
-		if l == null or l.is_queued_for_deletion():
-			continue
-		l.offset = Vector2(0.0, label_lift_px)
-		var resting: String = l.get_meta(&"gs_label_text", l.text)
-		l.text = resting
-		l.visible = true
-		var box: AABB = l.get_meta(&"gs_gizmo", AABB())
-		var g := _screen_box(cam, box)
-		if g.has_area():
-			_gizmos.append([l, g])
-		if cam.is_position_behind(l.global_position):
-			continue
-		_rows.append([cam.global_position.distance_squared_to(l.global_position), l])
-	_rows.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
-
-
-## Places one label clear of panels, earlier labels and gizmos; returns 1 when it moved, else 0.
-func _place_label(cam: Camera3D, l: Label3D, k: float, placed: Array[Rect2], gizmos: Array) -> int:
-	var px := l.pixel_size * k
-	var at := cam.unproject_position(l.global_position)
-	var foot := at
-	var foot_w: Vector3 = l.get_meta(&"gs_foot", l.global_position)
-	if not cam.is_position_behind(foot_w):
-		foot = cam.unproject_position(foot_w)
-	var own := Rect2()
-	for gr: Array in gizmos:
-		if gr[0] == l:
-			own = gr[1]
-	var lines := l.text.split("\n")
-	var widest := 0
-	for line in lines:
-		widest = maxi(widest, line.length())
-	var w := float(widest) * float(l.font_size) * 0.55 * px + 8.0
-	var h := float(lines.size()) * float(l.font_size) * 1.2 * px + 4.0
-	var bottom := at.y - label_lift_px * px
-	var r := Rect2(at.x - w * 0.5, bottom - h, w, h)
-	var start := r
-	var anchor_x := at.x
-	var pinned := false
-	var pin := _pin_left(r, at.x)
-	if is_finite(pin) and not _covered(foot):
-		# the post top is behind the panel but the item shows: the label goes under its gizmo
-		anchor_x = foot.x
-		r.position = Vector2(foot.x - w * 0.5, (own.end.y if own.has_area() else foot.y) + label_gap_px)
-		r.position.x -= _slide_clear(r, anchor_x)
-	elif is_finite(pin):
-		l.set_meta(&"gs_label_text", l.text)
-		l.text += PIN_MARK
-		var extra := float(PIN_MARK.length()) * float(l.font_size) * 0.55 * px
-		r = r.grow_individual(extra * 0.5, 0.0, extra * 0.5, 0.0)
-		r.position.x -= r.end.x - pin
-		r.position.y = foot.y - h * 0.5
-		pinned = true
-	else:
-		r.position.x -= _slide_clear(r, at.x)
-	r = _clear_overlaps(r, l, anchor_x, pinned, placed, gizmos)
-	if _excluded(r):
-		l.visible = false
-		return 0
-	placed.append(r)
-	if r != start or pinned:
-		l.offset = Vector2((r.get_center().x - at.x) / maxf(px, 1e-6), (at.y - r.end.y) / maxf(px, 1e-6))
-		return 1
-	return 0
-
-
-## Nudges [param r] up or sideways until it clears [param placed] labels and other items' gizmos.
-func _clear_overlaps(r: Rect2, l: Label3D, anchor_x: float, pinned: bool, placed: Array[Rect2], gizmos: Array) -> Rect2:
-	var guard := 0
-	var hit := true
-	while hit and guard < 16:
-		hit = false
-		guard += 1
-		for o in placed:
-			if o.intersects(r):
-				r.position.y -= r.end.y - o.position.y + label_gap_px
-				hit = true
-				break
-		if hit:
-			continue
-		for gr: Array in gizmos:
-			var g: Rect2 = gr[1]
-			if gr[0] == l or not g.intersects(r):
-				continue
-			var side := r
-			if g.get_center().x >= anchor_x:
-				side.position.x = g.position.x - label_gap_px - r.size.x
-			else:
-				side.position.x = g.end.x + label_gap_px
-			if not pinned and side.end.x >= anchor_x - label_gap_px and side.position.x <= anchor_x + label_gap_px and not _excluded(side):
-				r = side
-			else:
-				r.position.y -= r.end.y - g.position.y + label_gap_px
-			hit = true
-			break
-	return r
-
-
-## [param box]'s screen bounds on [param cam]; empty when it is empty or any corner is behind the camera.
-static func _screen_box(cam: Camera3D, box: AABB) -> Rect2:
-	if box.size == Vector3.ZERO:
-		return Rect2()
-	var out := Rect2()
-	for i in 8:
-		var corner := box.get_endpoint(i)
-		if cam.is_position_behind(corner):
-			return Rect2()
-		var p := cam.unproject_position(corner)
-		out = Rect2(p, Vector2.ZERO) if i == 0 else out.expand(p)
-	return out
-
-
-func _covered(p: Vector2) -> bool:
-	for e in _exclude:
-		if e.has_point(p):
-			return true
-	return false
-
-
-## How far left [param r] must move to clear every exclude rect it runs into, its right edge ending
-## at most [member label_gap_px] left of [param anchor_x]; 0 when it is clear or cannot be cleared.
-func _slide_clear(r: Rect2, anchor_x: float) -> float:
-	var slide := 0.0
-	for e in _exclude:
-		if e.intersects(r) and e.position.x > anchor_x:
-			slide = maxf(slide, r.end.x - e.position.x + label_gap_px)
-	return slide if r.end.x - slide >= anchor_x - label_gap_px else 0.0
-
-
-## Where [param r]'s right edge must end when its anchor ([param anchor_x]) is under an exclude rect
-## it runs into: just left of that rect. INF when no rect covers the anchor, or the label would
-## then leave the screen's left edge.
-func _pin_left(r: Rect2, anchor_x: float) -> float:
-	for e in _exclude:
-		if e.intersects(r) and anchor_x >= e.position.x and anchor_x <= e.end.x and e.position.x - label_gap_px - r.size.x * 1.5 >= 0.0:
-			return e.position.x - label_gap_px
-	return INF
-
-
-func _excluded(r: Rect2) -> bool:
-	for e in _exclude:
-		if e.intersects(r):
-			return true
-	return false
 
 
 ## Redraws everything from [param doc] and [param check] (a [method GSSpawnWorldCheck.run] result, or empty).
