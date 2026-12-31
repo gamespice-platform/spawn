@@ -40,7 +40,7 @@ Delays and positions draw from one `GSRandomStream` seeded by `seed`, so the sam
 
 ## Profiles: kind `spawner`
 
-`cfg/addons/gs_spawn/spawner/<id>.yml` (the dashed `gs-spawn` folder is still read through `GSCfgLegacy` until 2026-12-31), `cfg/game/<game>/spawner/<id>.yml`, server and user tiers as [gs-core profiles](../../gs-core/docs/profile.md). Keys: `what` or `pool` (a list of `id`, `weight`, `stock`; not both), `count`, `max_alive`, `interval`, `respawn_delay`, `initial_delay`, `radius`, `jitter`, `respawn`, `enabled`, `phases`, `team_limit`, `class_limit`, `server_only`, `seed`. Unknown keys fail.
+`cfg/addon/gs_spawn/spawner/<id>.yml` (the dashed `gs-spawn` folder is still read through `GSCfgLegacy` until 2026-12-31), `cfg/game/<game>/spawner/<id>.yml`, server and user tiers as [gs-core profiles](../../gs-core/docs/profile.md). Keys: `what` or `pool` (a list of `id`, `weight`, `stock`; not both), `count`, `max_alive`, `interval`, `respawn_delay`, `initial_delay`, `radius`, `jitter`, `respawn`, `enabled`, `phases`, `team_limit`, `class_limit`, `server_only`, `seed`. Unknown keys fail.
 
 ```gdscript
 var set := GSEntitySpawner.profile_set("mygame")
@@ -67,7 +67,7 @@ s.factory = func(weapon_id: StringName, pos: Vector3, _i: int) -> Variant:
     return pickup
 ```
 
-`cfg/addons/gs_spawn/spawner/weapon_crate.yml` is a weighted pool of two weapons that respawns 20 seconds after a pickup.
+`cfg/addon/gs_spawn/spawner/weapon_crate.yml` is a weighted pool of two weapons that respawns 20 seconds after a pickup.
 
 ## Test
 

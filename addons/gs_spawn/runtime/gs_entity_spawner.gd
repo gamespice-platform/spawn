@@ -231,9 +231,10 @@ static func _legacy_set(set: GSProfileSet) -> GSProfileSet:
 	old.user_tier_enabled = set.user_tier_enabled
 	for root in (set.roots if not set.roots.is_empty() else GSProfileSet.default_roots()):
 		var base := root.path_join("addons")
+		var new_base := root.path_join("addon")
 		for id in old.list_ids():
 			GSCfgLegacy.find(base.path_join(LEGACY_ADDON).path_join(KIND).path_join(id + ".yml"),
-				base.path_join(ADDON).path_join(KIND).path_join(id + ".yml"))
+				new_base.path_join(ADDON).path_join(KIND).path_join(id + ".yml"))
 	return old
 
 

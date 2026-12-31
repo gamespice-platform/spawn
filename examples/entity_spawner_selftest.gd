@@ -261,7 +261,7 @@ func _test_legacy_folder() -> void:
 	_check(GSCfgLegacy.warned_count() == 1, "and warns once")
 	GSEntitySpawner.from_profile(_profile_set(), "old", _factory)
 	_check(GSCfgLegacy.warned_count() == 1, "not twice")
-	var new_dir := "user://entity_spawner_test/cfg/addons/gs_spawn/spawner"
+	var new_dir := "user://entity_spawner_test/cfg/addon/gs_spawn/spawner"
 	DirAccess.make_dir_recursive_absolute(new_dir)
 	_write(new_dir.path_join("old.yml"), "what: shotgun\n")
 	var r2 := GSEntitySpawner.from_profile(_profile_set(), "old", _factory)
