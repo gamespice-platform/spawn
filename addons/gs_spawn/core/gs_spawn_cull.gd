@@ -19,6 +19,9 @@ var by_category: Dictionary = {}
 
 var _state: Dictionary = {}
 
+## The judge and the pass are GameSpice Sim's; a game's own [method decide], [method process] or rules are still asked.
+var _native: RefCounted = GSNativeHooks.make(&"GSSimSpawnWatch", "stuck, fallen and lost movers are not culled")
+
 
 func _init(p_rules: GSSpawnCullRules = null) -> void:
 	if p_rules != null:
@@ -31,94 +34,32 @@ func decide(v: GSSpawnVerdict) -> GSSpawnDecision:
 	d.id = v.id
 	d.verdict = v
 
-	if not rules.enabled:
+	if _native == null:
 		d.reason = "disabled"
 		return d
 
-	if rules.exempt_kinds.has(String(v.kind)):
-		d.reason = "exempt"
-		return d
+	_native.cull_decide(self, v, d)  # perf-lint: allow dynamic_call gs-sim judges
 
-	var action := rules.action_for(v.category)
+	if d.action != GSSpawnDecision.Action.IGNORE:
+		GSLog.debug(CHANNEL, "cull decision", {"mover": str(v.id), "verdict": GSSpawnVerdict.category_name(v.category),
+			"action": GSSpawnDecision.action_name(d.action), "at": str(v.position.snappedf(0.1))})
 
-	if action == GSSpawnDecision.Action.IGNORE:
-		d.reason = "ignored by rule"
-		return d
-
-	if v.seconds < rules.after_for(v.category):
-		d.reason = "not yet"
-		return d
-
-	var st: Dictionary = _state.get(v.id, {"last": -1e9, "nudges": 0})
-
-	if v.time - float(st["last"]) < rules.cooldown_sec:
-		d.reason = "cooldown"
-		return d
-
-	if v.category != GSSpawnVerdict.Category.FELL_OUT and rules.refuse_while_seen \
-			and (action == GSSpawnDecision.Action.DESPAWN or action == GSSpawnDecision.Action.TELEPORT) \
-			and seen_fn.is_valid() and bool(seen_fn.call(v.position, v.id)):
-		d.reason = "seen"
-		return d
-
-	if v.time - float(st["last"]) > rules.nudge_reset_sec:
-		st["nudges"] = 0
-
-	if v.category == GSSpawnVerdict.Category.STUCK and int(st["nudges"]) < rules.stuck_nudges:
-		action = GSSpawnDecision.Action.NUDGE
-		st["nudges"] = int(st["nudges"]) + 1
-
-	st["last"] = v.time
-	_state[v.id] = st
-	d.action = action
-	counts[action] = int(counts.get(action, 0)) + 1
-	by_category[v.category] = int(by_category.get(v.category, 0)) + 1
-	GSLog.debug(CHANNEL, "cull decision", {"mover": str(v.id), "verdict": GSSpawnVerdict.category_name(v.category),
-		"action": GSSpawnDecision.action_name(action), "at": str(v.position.snappedf(0.1))})
 	return d
 
 
 ## Decisions for a batch of verdicts: at most one per mover, its worst verdict, IGNOREs left out.
 func process(verdicts: Array[GSSpawnVerdict]) -> Array[GSSpawnDecision]:
-	var worst: Dictionary = {}
-
-	for v in verdicts:
-		var held: GSSpawnVerdict = worst.get(v.id)
-
-		if held == null or v.category < held.category:
-			worst[v.id] = v
-
 	var out: Array[GSSpawnDecision] = []
 
-	for id in worst:
-		var d := decide(worst[id])
-
-		if d.action != GSSpawnDecision.Action.IGNORE:
-			out.append(d)
+	if _native != null:
+		out.assign(_native.cull_process(self, verdicts))  # perf-lint: allow dynamic_call one call a pass
 
 	return out
 
 
 ## Hand decisions to the applier callables; returns how many were applied.
 func apply(decisions: Array[GSSpawnDecision]) -> int:
-	var n := 0
-
-	for d in decisions:
-		var fn: Callable
-		match d.action:
-			GSSpawnDecision.Action.NUDGE: fn = nudge_fn
-			GSSpawnDecision.Action.TELEPORT: fn = teleport_fn
-			GSSpawnDecision.Action.DESPAWN: fn = despawn_fn
-			GSSpawnDecision.Action.KILL: fn = kill_fn
-
-		if fn.is_valid():
-			fn.call(d.id, d.verdict)
-			n += 1
-
-		if d.action == GSSpawnDecision.Action.DESPAWN or d.action == GSSpawnDecision.Action.KILL:
-			forget(d.id)
-
-	return n
+	return _native.cull_apply(self, decisions) if _native != null else 0  # perf-lint: allow dynamic_call one call a pass
 
 
 ## Drop a mover's nudge and cooldown state once it has left the world.

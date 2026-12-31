@@ -131,8 +131,8 @@ func notify_removed(entity: Variant, reason: StringName = &"picked_up") -> void:
 		return
 	_drop(at)
 	_forget(entity)
-	if respawn == RESPAWN_PICKUP:
-		_due.append(_clock + _delay(respawn_delay))
+	if respawn == RESPAWN_PICKUP and _native:
+		_due.append(_clock + float(_native.delay(self, respawn_delay)))
 	removed.emit(entity, reason)
 
 
@@ -279,68 +279,10 @@ static func from_values(p_id: String, getter: Callable, p_factory: Callable) -> 
 	return GSResult.success(s)
 
 
-func _try_spawn(made: Array) -> void:
-	var weights := PackedFloat32Array()
-	for e in pool:
-		weights.append(0.0 if e["stock"] == 0 or _capped(e) else e["weight"])
-	var at := _rng.next_weighted(weights)
-	if at < 0:
-		if not _empty_reported:
-			_empty_reported = true
-			pool_empty.emit()
-		return
-	var entry: Dictionary = pool[at]
-	var pos := origin
-	if radius > 0.0:
-		var p := _rng.next_point_in_circle(radius)
-		pos += Vector3(p.x, 0.0, p.y)
-	if not factory.is_valid():
-		return
-	var entity: Variant = factory.call(entry["id"], pos, _index)
-	if entity == null:
-		return
-	_index += 1
-	_spawn_total += 1
-	if entry["stock"] > 0:
-		entry["stock"] -= 1
-	_alive.append(entity)
-	_alive_entry.append(entry)
-	made.append(entity)
-	if entity is Object:
-		_positions[entity.get_instance_id()] = pos
-		if watch != null and watch.has_method("report"):
-			watch.report(entity.get_instance_id(), pos, watch_kind, false)
-	spawned.emit(entity, entry["id"])
-
-
-## The entity at [param at] was freed behind the spawner's back: the clock tells of each one.
-func _on_freed(at: int) -> void:
-	_drop(at)
-	if respawn == RESPAWN_PICKUP:
-		_due.append(_clock + _delay(respawn_delay))
-	removed.emit(null, &"freed")
-
-
 func _drop(at: int) -> void:
 	if at >= 0:
 		_alive.remove_at(at)
 		_alive_entry.remove_at(at)
-
-
-## Whether drawing [param entry] would break its own cap or the team or class limit.
-func _capped(entry: Dictionary) -> bool:
-	var cap := int(entry.get("max_alive", 0))
-	var team := str(entry.get("team", ""))
-	var cls := str(entry.get("class", ""))
-	var same := 0
-	var in_team := 0
-	var in_class := 0
-	for a in _alive_entry:
-		same += 1 if a == entry else 0
-		in_team += 1 if team != "" and str(a.get("team", "")) == team else 0
-		in_class += 1 if cls != "" and str(a.get("class", "")) == cls else 0
-	return (cap > 0 and same >= cap) or (team_limit > 0 and in_team >= team_limit) \
-		or (class_limit > 0 and in_class >= class_limit)
 
 
 func _forget(entity: Variant) -> void:
@@ -348,12 +290,6 @@ func _forget(entity: Variant) -> void:
 		_positions.erase(entity.get_instance_id())
 		if watch != null and watch.has_method("forget"):
 			watch.forget(entity.get_instance_id())
-
-
-func _delay(base: float) -> float:
-	if jitter <= 0.0:
-		return base
-	return maxf(base * (1.0 + _rng.next_range_f(-jitter, jitter)), 0.0)
 
 
 func _pool_names() -> PackedStringArray:

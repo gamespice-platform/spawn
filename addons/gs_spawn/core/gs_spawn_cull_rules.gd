@@ -6,6 +6,9 @@ extends GSConfig
 
 const ACTIONS := "ignore,nudge,teleport,despawn,kill"
 
+## Reads the category fields for the two methods a game may override.
+static var _native: RefCounted = GSNativeHooks.make(&"GSSimSpawnWatch", "no mover is culled")
+
 @export_group("Watch")
 
 ## Master switch. Off, the watch and the cull do nothing and cost nothing.
@@ -84,19 +87,8 @@ func validate() -> GSResult:
 
 
 func action_for(category: int) -> int:
-	match category:
-		GSSpawnVerdict.Category.STUCK: return stuck_action
-		GSSpawnVerdict.Category.OFF_NAV: return off_nav_action
-		GSSpawnVerdict.Category.FELL_OUT: return fell_out_action
-		GSSpawnVerdict.Category.UNREACHABLE: return unreachable_action
-		GSSpawnVerdict.Category.FAR: return far_action
-	return GSSpawnDecision.Action.IGNORE
+	return _native.cull_action(self, category) if _native != null else GSSpawnDecision.Action.IGNORE
 
 
 func after_for(category: int) -> float:
-	match category:
-		GSSpawnVerdict.Category.STUCK: return stuck_after_sec
-		GSSpawnVerdict.Category.OFF_NAV: return off_nav_after_sec
-		GSSpawnVerdict.Category.UNREACHABLE: return unreachable_after_sec
-		GSSpawnVerdict.Category.FAR: return far_after_sec
-	return 0.0
+	return _native.cull_after(self, category) if _native != null else 0.0
