@@ -2,6 +2,8 @@
 
 Decides where players, NPCs and props enter the world, and why that place rather than another. It answers the question and emits a signal; your game does the moving.
 
+Requires Godot 4.7+.
+
 GameSpice addon, MIT licence, built with Claude Code. Its headless tests are `examples/spawn_selftest.tscn` and `examples/entity_spawner_selftest.tscn`. The games in [Zee's Games](https://zeesgames.com) are built on GameSpice and run on live servers, so spawn choices here are made in real matches. Bug reports go to the [issue tracker](https://github.com/gamespice-platform/spawn/issues).
 
 ## What it looks like
@@ -24,7 +26,7 @@ Spawn protection bubbles on two of three bodies, in a demo scene with placeholde
 
 ## Install / Getting started
 
-1. Get [Godot 4.7](https://godotengine.org/download).
+1. Get [Godot 4.7+](https://godotengine.org/download).
 2. Either use [GameSpice Bootstrap](https://github.com/gamespice-platform/bootstrap), which clones every project and links the addons, or copy `addons/gs_spawn/` and [GameSpice Core](https://github.com/gamespice-platform/core)'s `addons/gs_core/` into your project and enable both in *Project > Project Settings > Plugins*.
 
 ```bash
