@@ -8,6 +8,8 @@ extends RefCounted
 ## as a set, and five files each holding one twenty-line subclass is five files somebody
 ## has to find. Anything longer than these belongs in its own file, as
 ## [GSSpawnCondition] documents.
+##
+## Their rules are GameSpice Sim's, found by the class's [code]NATIVE[/code] name. A class that extends one is asked in script, and its [code]super[/code] calls still reach the rule.
 
 
 ## A hard floor on how close an enemy may be.
@@ -16,6 +18,7 @@ extends RefCounted
 ## distance at which a spawn is not a bad spawn but a death, and no amount of scoring
 ## anywhere else should be able to buy it back.
 class MinimumEnemyDistance extends GSSpawnCondition:
+	const NATIVE := "minimum_enemy_distance"
 	var metres: float = 8.0
 
 	func _init(p_metres: float = 8.0) -> void:
@@ -23,17 +26,7 @@ class MinimumEnemyDistance extends GSSpawnCondition:
 		id = &"minimum_enemy_distance"
 
 	func allows(site: GSSpawnSite, context: Dictionary) -> bool:
-		if metres <= 0.0:
-			return true
-
-		var enemies: Array = context.get("enemies", [])
-		var floor_sq := metres * metres
-
-		for e: Variant in enemies:
-			if site.position.distance_squared_to(e as Vector3) < floor_sq:
-				return false
-
-		return true
+		return GSSpawnScoring.allows(self, site, context)
 
 	func reason() -> String:
 		return "an enemy is within %.1f m" % metres
@@ -45,6 +38,7 @@ class MinimumEnemyDistance extends GSSpawnCondition:
 ## itself, because this addon has no opinion about which collision layers count and
 ## GameSpice Physics already does.
 class OutOfSight extends GSSpawnCondition:
+	const NATIVE := "out_of_sight"
 	## Whether being seen is a veto or merely a penalty.
 	var hard: bool = false
 	var penalty: float = 500.0
@@ -55,29 +49,10 @@ class OutOfSight extends GSSpawnCondition:
 		id = &"out_of_sight"
 
 	func allows(site: GSSpawnSite, context: Dictionary) -> bool:
-		if not hard:
-			return true
-
-		return not _seen(site, context)
+		return GSSpawnScoring.allows(self, site, context)
 
 	func bonus(site: GSSpawnSite, context: Dictionary) -> float:
-		if hard:
-			return 0.0
-
-		return -penalty if _seen(site, context) else 0.0
-
-	func _seen(site: GSSpawnSite, context: Dictionary) -> bool:
-		var can_see: Variant = context.get("can_see", null)
-
-		if not (can_see is Callable):
-			return false
-
-		var fn := can_see as Callable
-
-		if not fn.is_valid():
-			return false
-
-		return GSSpawnScoring.seen_by_any(site.position, context.get("enemies", []), fn, context.get("site_seen"))
+		return GSSpawnScoring.bonus(self, site, context)
 
 	func reason() -> String:
 		return "an enemy can see it"
@@ -85,21 +60,18 @@ class OutOfSight extends GSSpawnCondition:
 
 ## Penalises, or refuses, a site somebody is already standing on.
 class NotOccupied extends GSSpawnCondition:
+	const NATIVE := "not_occupied"
 	var hard: bool = true
 
 	func _init(p_hard: bool = true) -> void:
 		hard = p_hard
 		id = &"not_occupied"
 
-	func allows(site: GSSpawnSite, _context: Dictionary) -> bool:
-		# An area is big enough to hold several, which is the reason areas exist.
-		if not hard or site.is_area():
-			return true
+	func allows(site: GSSpawnSite, context: Dictionary) -> bool:
+		return GSSpawnScoring.allows(self, site, context)
 
-		return site.occupants <= 0
-
-	func bonus(site: GSSpawnSite, _context: Dictionary) -> float:
-		return 0.0 if hard else -400.0 * float(site.occupants)
+	func bonus(site: GSSpawnSite, context: Dictionary) -> float:
+		return GSSpawnScoring.bonus(self, site, context)
 
 	func reason() -> String:
 		return "something is standing on it"
@@ -111,6 +83,7 @@ class NotOccupied extends GSSpawnCondition:
 ## [code]{"zone": "attackers"}[/code] and a game mode requires it, with nothing in this
 ## addon needing to know what a zone is.
 class MetaEquals extends GSSpawnCondition:
+	const NATIVE := "meta_equals"
 	var key: String = ""
 	var want: Variant = null
 
@@ -119,17 +92,8 @@ class MetaEquals extends GSSpawnCondition:
 		want = p_want
 		id = StringName("meta_%s" % p_key)
 
-	func allows(site: GSSpawnSite, _context: Dictionary) -> bool:
-		if key == "":
-			return true
-
-		if not site.meta.has(key):
-			return false
-
-		# GSValue rather than ==: the two sides come from a level file and from game
-		# code, so their Variant types are not under one author's control, and == on
-		# mismatched types is a runtime error that abandons the expression.
-		return GSValue.same(site.meta[key], want)
+	func allows(site: GSSpawnSite, context: Dictionary) -> bool:
+		return GSSpawnScoring.allows(self, site, context)
 
 	func reason() -> String:
 		return "its '%s' is not %s" % [key, str(want)]
@@ -160,6 +124,7 @@ class MetaEquals extends GSSpawnCondition:
 ## about the track wants the ordinary selection over all of them, and refusing everything
 ## would make an unasked question a map with no spawns.
 class MetaMatchesRequest extends GSSpawnCondition:
+	const NATIVE := "meta_matches_request"
 	## The site meta key, and by default the request `extra` key as well.
 	var key: String = ""
 
@@ -179,22 +144,7 @@ class MetaMatchesRequest extends GSSpawnCondition:
 		id = StringName("meta_matches_%s" % p_key)
 
 	func allows(site: GSSpawnSite, context: Dictionary) -> bool:
-		if key == "":
-			return true
-
-		var from_request: String = request_key if request_key != "" else key
-		var extra: Dictionary = context.get("extra", {})
-
-		if not extra.has(from_request):
-			return true
-
-		if not site.meta.has(key):
-			return not require_site_meta
-
-		# GSValue rather than ==, for [MetaEquals]' reason: one side comes from a level
-		# file and the other from game code, and == on two different Variant types is a
-		# runtime error that abandons the whole expression rather than answering false.
-		return GSValue.same(site.meta[key], extra[from_request])
+		return GSSpawnScoring.allows(self, site, context)
 
 	func reason() -> String:
 		return "its '%s' is not the one the request asked for" % key
@@ -202,17 +152,13 @@ class MetaMatchesRequest extends GSSpawnCondition:
 
 ## Refuses a point whose `max_alive` is reached; the host puts `alive_by_site` (id to count) in the request extra.
 class MaxAlive extends GSSpawnCondition:
+	const NATIVE := "max_alive"
+
 	func _init() -> void:
 		id = &"max_alive"
 
 	func allows(site: GSSpawnSite, context: Dictionary) -> bool:
-		var cap := int(site.meta.get(GSSpawnPointDef.META_MAX_ALIVE, 0))
-
-		if cap <= 0:
-			return true
-
-		var alive: Dictionary = (context.get("extra", {}) as Dictionary).get("alive_by_site", {})
-		return int(alive.get(site.id, alive.get(String(site.id), 0))) < cap
+		return GSSpawnScoring.allows(self, site, context)
 
 	func reason() -> String:
 		return "it already has its maximum alive"
@@ -220,17 +166,13 @@ class MaxAlive extends GSSpawnCondition:
 
 ## Refuses a point that is not live in the request's `phase`; a request without one matches every point.
 class PhaseIs extends GSSpawnCondition:
+	const NATIVE := "phase_is"
+
 	func _init() -> void:
 		id = &"phase_is"
 
 	func allows(site: GSSpawnSite, context: Dictionary) -> bool:
-		var phases: Array = site.meta.get(GSSpawnPointDef.META_PHASES, [])
-		var extra: Dictionary = context.get("extra", {})
-
-		if phases.is_empty() or not extra.has("phase"):
-			return true
-
-		return phases.has(str(extra["phase"]))
+		return GSSpawnScoring.allows(self, site, context)
 
 	func reason() -> String:
 		return "it is not live in this phase"
@@ -238,20 +180,13 @@ class PhaseIs extends GSSpawnCondition:
 
 ## Refuses a point of the other kind (`player` or `npc`) than the request's `kind`; `both` fits either. A `flag` point fits only a request that asks for `flag`, so nobody spawns on a flag stand.
 class KindIs extends GSSpawnCondition:
+	const NATIVE := "kind_is"
+
 	func _init() -> void:
 		id = &"kind_is"
 
 	func allows(site: GSSpawnSite, context: Dictionary) -> bool:
-		var kind := str(site.meta.get(GSSpawnPointDef.META_KIND, "both"))
-		var extra: Dictionary = context.get("extra", {})
-
-		if kind == "flag":
-			return str(extra.get("kind", "")) == "flag"
-
-		if kind == "both" or not extra.has("kind"):
-			return true
-
-		return kind == str(extra["kind"])
+		return GSSpawnScoring.allows(self, site, context)
 
 	func reason() -> String:
 		return "it is for the other kind of spawn"
@@ -259,19 +194,13 @@ class KindIs extends GSSpawnCondition:
 
 ## Keeps a point inside its band of distance from the nearest player (enemies and friends); no players, no opinion.
 class DistanceBand extends GSSpawnCondition:
+	const NATIVE := "distance_band"
+
 	func _init() -> void:
 		id = &"distance_band"
 
 	func allows(site: GSSpawnSite, context: Dictionary) -> bool:
-		var players: Array = (context.get("enemies", []) as Array) + (context.get("friends", []) as Array)
-		var nearest := GSSpawnScoring.nearest_distance(site, players)
-
-		if nearest == INF:
-			return true
-
-		var lo := float(site.meta.get(GSSpawnPointDef.META_MIN_DIST, 0.0))
-		var hi := float(site.meta.get(GSSpawnPointDef.META_MAX_DIST, 0.0))
-		return nearest >= lo and (hi <= 0.0 or nearest <= hi)
+		return GSSpawnScoring.allows(self, site, context)
 
 	func reason() -> String:
 		return "no player is inside its distance band"
@@ -279,19 +208,13 @@ class DistanceBand extends GSSpawnCondition:
 
 ## Applies a point's `sight` rule through the context's `can_see`; without one there is no opinion.
 class SightRule extends GSSpawnCondition:
+	const NATIVE := "sight_rule"
+
 	func _init() -> void:
 		id = &"sight_rule"
 
 	func allows(site: GSSpawnSite, context: Dictionary) -> bool:
-		var rule := str(site.meta.get(GSSpawnPointDef.META_SIGHT, "any"))
-		var can_see: Variant = context.get("can_see", null)
-
-		if rule == "any" or not (can_see is Callable) or not (can_see as Callable).is_valid():
-			return true
-
-		var players: Array = (context.get("enemies", []) as Array) + (context.get("friends", []) as Array)
-		var seen := GSSpawnScoring.seen_by_any(site.position, players, can_see, context.get("site_seen"))
-		return not seen if rule == "hidden_from_players" else seen
+		return GSSpawnScoring.allows(self, site, context)
 
 	func reason() -> String:
 		return "its sight rule is not met"
@@ -299,17 +222,18 @@ class SightRule extends GSSpawnCondition:
 
 ## Turns `weight` into a score: zero refuses the point, otherwise (weight - 1) * step.
 class WeightBonus extends GSSpawnCondition:
+	const NATIVE := "weight_bonus"
 	var step: float = 100.0
 
 	func _init(p_step: float = 100.0) -> void:
 		step = p_step
 		id = &"weight_bonus"
 
-	func allows(site: GSSpawnSite, _context: Dictionary) -> bool:
-		return site.weight > 0.0
+	func allows(site: GSSpawnSite, context: Dictionary) -> bool:
+		return GSSpawnScoring.allows(self, site, context)
 
-	func bonus(site: GSSpawnSite, _context: Dictionary) -> float:
-		return (site.weight - 1.0) * step
+	func bonus(site: GSSpawnSite, context: Dictionary) -> float:
+		return GSSpawnScoring.bonus(self, site, context)
 
 	func reason() -> String:
 		return "its weight is zero"

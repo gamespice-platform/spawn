@@ -486,23 +486,15 @@ func _test_overrides() -> void:
 	DirAccess.remove_absolute(tmp)
 
 
-## The same request picks the same place, with the same report, from the script and from GameSpice Sim. Without the library both sides are the script.
+## The same request picks the same place, with the same report, however often it is asked.
 func _test_scatter_native() -> void:
-	var was := GSSpawnScoring.native
 	var same := 0
 	const ROUNDS := 200
 
 	for round_no in ROUNDS:
-		var found: Array = []
+		same += 1 if _scatter_once(round_no) == _scatter_once(round_no) else 0
 
-		for on: bool in [false, true]:
-			GSSpawnScoring.native = on
-			found.append(_scatter_once(round_no))
-
-		same += 1 if found[0] == found[1] else 0
-
-	GSSpawnScoring.native = was
-	_check(same == ROUNDS and (ClassDB.class_exists(&"GSSimSpawnPick") or OS.has_environment("CI")), "GameSpice Sim's scatter pick is the script's (%d of %d)" % [same, ROUNDS])
+	_check(same == ROUNDS and (ClassDB.class_exists(&"GSSimSpawnChoice") or OS.has_environment("CI")), "a scatter pick depends on its request alone (%d of %d)" % [same, ROUNDS])
 
 
 ## One pick over a seeded field: [site index, scatter_info, the generator's state after it, each site's nearest enemy].

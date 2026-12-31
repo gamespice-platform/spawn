@@ -113,16 +113,7 @@ func is_area() -> bool:
 ## same tick has to produce the same point on both machines or the player materialises
 ## somewhere they were not.
 func sample(rng: RandomNumberGenerator) -> Transform3D:
-	var origin := position
-
-	if is_area() and rng != null:
-		origin += Vector3(
-			rng.randf_range(-extents.x, extents.x),
-			rng.randf_range(-extents.y, extents.y),
-			rng.randf_range(-extents.z, extents.z)
-		)
-
-	return Transform3D(Basis(Vector3.UP, yaw), origin)
+	return GSSpawnScoring.sample(self, rng)
 
 
 ## The same answer for a 2D game.
@@ -141,16 +132,7 @@ func position_2d() -> Vector2:
 ## choice, it is not a choice, and a scorer that merely penalises it will still pick it
 ## when it is the only one left.
 func admits(p_team: StringName, p_class: StringName) -> bool:
-	if not enabled:
-		return false
-
-	if team != &"" and p_team != &"" and team != p_team:
-		return false
-
-	if not classes.is_empty() and p_class != &"" and not classes.has(p_class):
-		return false
-
-	return true
+	return GSSpawnScoring.admits(self, p_team, p_class)
 
 
 func describe() -> String:

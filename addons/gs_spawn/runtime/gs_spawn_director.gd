@@ -78,6 +78,8 @@ var generate_fn: Callable = Callable()
 ## Protection, if the rules ask for any. Created on demand.
 var protection: GSSpawnProtection = null
 
+## Screens, picks and takes what is due in GameSpice Sim; a game's own hook, condition or site class is still asked.
+static var _native: RefCounted = GSNativeHooks.make(&"GSSimSpawnChoice", "no spawn site is chosen")
 var _sites: Array[GSSpawnSite] = []
 var _round_robin: int = 0
 var _respawn_at: Dictionary = {}
@@ -284,36 +286,12 @@ func choose_from(from: Array[GSSpawnSite], request: GSSpawnRequest) -> GSResult:
 
 ## Sorts the sites into [param allowed] and [param rejected]; returns the last reason for a rejection.
 func _screen(from: Array[GSSpawnSite], request: GSSpawnRequest, context: Variant, allowed: Array[GSSpawnSite], rejected: Array[GSSpawnSite]) -> String:
-	var why := ""
-
-	for site in from:
-		if not site.admits(request.team, request.player_class):
-			rejected.append(site)
-			if why == "":
-				why = "no site admits the requested team"
-			continue
-
-		var vetoed := _veto_reason(site, context)
-
-		if vetoed == "":
-			allowed.append(site)
-		else:
-			rejected.append(site)
-			why = vetoed
-
-	return why
+	return _native.screen(self, from, request, context, allowed, rejected) if _native != null else ""  # perf-lint: allow dynamic_call one call a request
 
 
 ## Why the strict occupancy rule or a condition vetoes a site; empty when none does.
 func _veto_reason(site: GSSpawnSite, context: Variant) -> String:
-	if rules.one_per_spawn and not _strict_occupancy.allows(site, context):
-		return _strict_occupancy.reason()
-
-	for condition in conditions:
-		if condition != null and condition.enabled and not condition.allows(site, context):
-			return condition.reason()
-
-	return ""
+	return _native.veto(self, site, context) if _native != null else ""  # perf-lint: allow dynamic_call one call a request
 
 
 func _commit_choice(choice: GSSpawnChoice, request: GSSpawnRequest, why: String) -> void:
@@ -471,19 +449,7 @@ func respawn_in(key: String, tick: int) -> int:
 ## Sorted, because a dictionary's key order is not a promise and two players respawning
 ## in a different order on a server than on a client is a desync with no obvious cause.
 func take_due(tick: int) -> PackedStringArray:
-	var due := PackedStringArray()
-
-	for key: Variant in _respawn_at.keys():
-		if tick >= int(_respawn_at[key]):
-			due.append(String(key))
-
-	due.sort()
-
-	for key in due:
-		_respawn_at.erase(key)
-		respawn_due.emit(key, tick)
-
-	return due
+	return _native.take_due(self, tick) if _native != null else PackedStringArray()  # perf-lint: allow dynamic_call one call a tick
 
 
 ## One tick of everything this node runs on its own: protection and respawn timers.
@@ -571,15 +537,7 @@ func _context(request: GSSpawnRequest) -> Dictionary:
 ##
 ## Never a shared member: one stream makes a spawn depend on how many came first, so server and client diverge. Seeded by [GSRandomStream] (FNV-1a), not [method String.hash], which is not stable across engine versions.
 func _rng(request: GSSpawnRequest) -> RandomNumberGenerator:
-	var stream := GSRandomStream.new(rules.seed_value, &"spawn")
-
-	if rules.per_key_stream and not request.key.is_empty():
-		stream = stream.stream(StringName(request.key))
-
-	var rng := RandomNumberGenerator.new()
-	# `at`, not `next`: the draw must not depend on how many spawns came before it.
-	rng.seed = stream.at(request.tick)
-	return rng
+	return _native.generator(rules, request.key, request.tick) if _native != null else RandomNumberGenerator.new()  # perf-lint: allow dynamic_call one call a request
 
 
 ## Walks the rules' strategies in order; the first that yields a site wins.
@@ -588,32 +546,7 @@ func _pick_by_strategy(
 	context: Dictionary,
 	rng: RandomNumberGenerator
 ) -> GSSpawnSite:
-	var names := rules.strategies()
-
-	if names.is_empty():
-		names.append("map")
-
-	for name in names:
-		var picked: GSSpawnSite = null
-
-		match name:
-			"scatter":
-				picked = GSSpawnScoring.pick_scatter(rules, _recent, pool, context, rng)
-			"spread":
-				picked = _pick_spread(pool, context, rng)
-			"grouped":
-				picked = _pick_grouped(pool, context, rng)
-			"near_team":
-				picked = _pick_mode(_without_generated(pool), GSSpawnRules.Mode.NEAREST_FRIEND, context, rng)
-			"far_from_enemies":
-				picked = _pick_mode(_without_generated(pool), GSSpawnRules.Mode.FURTHEST, context, rng)
-			_:
-				picked = _pick(_without_generated(pool), context, rng)
-
-		if picked != null:
-			return picked
-
-	return null
+	return _native.pick(self, pool, context, rng) if _native != null else null  # perf-lint: allow dynamic_call one call a request
 
 
 func _remember_pick(at: Vector3) -> void:
@@ -631,169 +564,12 @@ func reset_recent() -> void:
 	_recent.clear()
 
 
-func _without_generated(pool: Array[GSSpawnSite]) -> Array[GSSpawnSite]:
-	var out: Array[GSSpawnSite] = []
-
-	for site in pool:
-		if site.source != &"generated":
-			out.append(site)
-
-	return out
-
-
-func _pick_mode(
-	pool: Array[GSSpawnSite],
-	mode: int,
-	context: Dictionary,
-	rng: RandomNumberGenerator
-) -> GSSpawnSite:
-	var kept := rules.mode
-	rules.mode = mode
-	var picked := _pick(pool, context, rng)
-	rules.mode = kept
-	return picked
-
-
-## Farthest-point pick: the site whose nearest earlier pick or living team-mate is farthest.
-##
-## The floor is [member GSSpawnRules.spread_distance]; when even the best site is nearer, it halves down to [member GSSpawnRules.spread_min] and is only logged, because the farthest site is still the best answer. Ties go to priority, then id.
-func _pick_spread(pool: Array[GSSpawnSite], context: Dictionary, rng: RandomNumberGenerator, picks: Array = _batch_picks) -> GSSpawnSite:
-	if pool.is_empty():
-		return null
-
-	var avoid: Array = picks.duplicate()
-	avoid.append_array(context.get("friends", []))
-
-	# Nothing to keep away from yet: the first pick of a batch is the mode's, so it varies.
-	if avoid.is_empty():
-		return _pick(pool, context, rng)
-
-	var best: GSSpawnSite = null
-	var best_d := -INF
-	var near := GSSpawnScoring.nearest_distances(pool, PackedVector3Array(avoid))
-
-	for i in pool.size():
-		var site := pool[i]
-		if best == null or near[i] > best_d + 0.0001:
-			best = site
-			best_d = near[i]
-		elif absf(near[i] - best_d) <= 0.0001:
-			if site.priority > best.priority or (site.priority == best.priority and String(site.id) < String(best.id)):
-				best = site
-				best_d = maxf(best_d, near[i])
-
-	var floor_d := rules.spread_distance
-
-	# The epsilon stops a zero floor halving ~1000 times to nothing.
-	while best_d < floor_d and floor_d > rules.spread_min and floor_d > 0.001:
-		floor_d = maxf(rules.spread_min, floor_d * 0.5)
-
-	if best_d < floor_d:
-		GSLog.debug(CHANNEL, "spread below its floor", {"nearest": best_d, "floor": floor_d})
-
-	if not rules.spread_floor_steers:
-		return best
-
-	# Sites meeting the floor, then the mode chooses among them so a batch still varies; the farthest is only the last resort.
-	var meeting: Array[GSSpawnSite] = []
-
-	for i in pool.size():
-		if near[i] >= floor_d:
-			meeting.append(pool[i])
-
-	if meeting.is_empty():
-		return best
-
-	return _pick(meeting, context, rng)
-
-
-## The first request of a group anchors it (anchors spread from each other); the rest take sites within `group_radius` of the anchor, unused ones first, so a team arrives together.
-func _pick_grouped(pool: Array[GSSpawnSite], context: Dictionary, rng: RandomNumberGenerator) -> GSSpawnSite:
-	if pool.is_empty():
-		return null
-
-	if not _group_anchors.has(_current_group):
-		var anchors: Array = _group_anchors.values()
-		var anchor := _pick_spread(pool, context, rng, anchors)
-		if anchor != null:
-			_group_anchors[_current_group] = anchor.position
-			_group_taken[_current_group] = [anchor.id]
-		return anchor
-
-	var center: Vector3 = _group_anchors[_current_group]
-	var taken: Array = _group_taken[_current_group]
-	var inside: Array[GSSpawnSite] = []
-	var nearest: GSSpawnSite = null
-	var nearest_d := INF
-
-	for site in pool:
-		var d := site.position.distance_to(center)
-
-		if d <= rules.group_radius and not taken.has(site.id):
-			inside.append(site)
-
-		if not taken.has(site.id) and (d < nearest_d - 0.0001 or (absf(d - nearest_d) <= 0.0001 and nearest != null and String(site.id) < String(nearest.id))):
-			nearest = site
-			nearest_d = d
-
-	# Outside a batch nothing ends the group, so a team whose anchor area is used up re-anchors instead of reaching ever farther.
-	if inside.is_empty() and not _in_batch:
-		_group_anchors.erase(_current_group)
-		_group_taken.erase(_current_group)
-		return _pick_grouped(pool, context, rng)
-
-	var picked: GSSpawnSite = null
-
-	if not inside.is_empty():
-		picked = inside[rng.randi_range(0, inside.size() - 1)]
-	elif nearest != null:
-		GSLog.debug(CHANNEL, "group radius holds no free site", {"group": _current_group, "radius": rules.group_radius})
-		picked = nearest
-	else:
-		picked = _pick(pool, context, rng)
-
-	if picked != null:
-		taken.append(picked.id)
-
-	return picked
-
-
 func _pick(
 	pool: Array[GSSpawnSite],
 	context: Dictionary,
 	rng: RandomNumberGenerator
 ) -> GSSpawnSite:
-	if pool.is_empty():
-		return null
-
-	match rules.mode:
-		GSSpawnRules.Mode.FIRST:
-			return pool[0]
-
-		GSSpawnRules.Mode.ROUND_ROBIN:
-			var site := pool[_round_robin % pool.size()]
-			_round_robin += 1
-			return site
-
-		GSSpawnRules.Mode.RANDOM:
-			return pool[rng.randi_range(0, pool.size() - 1)]
-
-		GSSpawnRules.Mode.FURTHEST:
-			return GSSpawnScoring.best(pool, func(s: GSSpawnSite) -> float:
-				return GSSpawnScoring.nearest_distance(s, context.get("enemies", []))
-			)
-
-		GSSpawnRules.Mode.NEAREST_FRIEND:
-			return GSSpawnScoring.best(pool, func(s: GSSpawnSite) -> float:
-				var d := GSSpawnScoring.nearest_distance(s, context.get("friends", []))
-				# No friends alive is not "infinitely good"; it is no information, and
-				# a selector that treated it as a maximum would pick the most isolated
-				# site on the map for the first player of the round.
-				return 0.0 if d >= INF else -d
-			)
-
-		_:
-			return GSSpawnScoring.best(pool, func(s: GSSpawnSite) -> float: return GSSpawnScoring.score(rules, conditions, s, context))
+	return _native.pick_mode(self, pool, context, rng) if _native != null else null  # perf-lint: allow dynamic_call one call a request
 
 
 func _wave_origin(tick: int) -> int:
