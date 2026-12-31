@@ -45,32 +45,12 @@ var target: Node3D = null
 static var _shader: Shader = null
 
 
-static func _shared_shader() -> Shader:
-	if _shader == null:
-		_shader = Shader.new()
-		_shader.code = SHADER_CODE
-	return _shader
-
 var _mesh: MeshInstance3D = null
 var _mat: ShaderMaterial = null
 
 
 func _init() -> void:
-	visible = false
-	_mesh = MeshInstance3D.new()
-	_mesh.name = "Bubble"
-	_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var capsule := CapsuleMesh.new()
-	capsule.radial_segments = 32
-	capsule.rings = 8
-	_mesh.mesh = capsule
-	_size_mesh()
-	_mat = ShaderMaterial.new()
-	_mat.shader = _shared_shader()
-	_mat.set_shader_parameter("tint", tint)
-	_mat.set_shader_parameter("opacity", opacity)
-	_mesh.material_override = _mat
-	add_child(_mesh)
+	GSSimSpawnBubble3D.build(self, preload("gs_spawn_bubble_3d.gd"))
 
 
 func _size_mesh() -> void:
@@ -86,7 +66,4 @@ func _ready() -> void:
 
 ## Shows or hides the bubble. When [member target] is set the bubble also moves to it.
 func sync(is_protected: bool) -> void:
-	visible = is_protected
-
-	if is_protected and target != null and is_inside_tree() and target.is_inside_tree():
-		global_position = target.global_position
+	GSSimSpawnBubble3D.sync(self, is_protected)
