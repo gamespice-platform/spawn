@@ -75,3 +75,65 @@ func gone() -> PackedInt64Array:
 # native-twin: GSSimSpawnWatch.judge_watch
 func judge(at: PackedVector3Array, goals: PackedByteArray, kinds: Array[StringName]) -> Array[GSSpawnVerdict]:
 	return _rows.judge_watch(self, at, goals, kinds) if _rows != null else _none
+
+
+## Movers reported and not forgotten, or told of in the last [method open].
+func tracked() -> int:
+	return _rows.tracked() if _rows != null else 0  # perf-lint: allow dynamic_call a readout
+
+
+## Seconds with a goal, seconds stuck and the longest stretch, per kind.
+func kind_stats() -> Dictionary:
+	var out := {}
+
+	if _rows == null:
+		return out
+
+	var stats: PackedFloat64Array = _rows.kind_stats()  # perf-lint: allow dynamic_call a readout
+
+	for i in range(0, stats.size(), 4):
+		out[_rows.kind_name(int(stats[i]))] = {"goal_sec": stats[i + 1], "stuck_sec": stats[i + 2], "longest": stats[i + 3]}
+
+	return out
+
+
+func ever_stuck_count() -> int:
+	return _rows.ever_stuck() if _rows != null else 0  # perf-lint: allow dynamic_call a readout
+
+
+## The worst stuck spots, rounded to 4 m, as [cell, count] pairs, worst first.
+func worst_spots(limit: int = 5) -> Array:
+	var pairs: Array = []
+
+	if _rows == null:
+		return pairs
+
+	var spots: PackedVector3Array = _rows.spots()  # perf-lint: allow dynamic_call a readout
+	var counts: PackedInt64Array = _rows.spot_counts()  # perf-lint: allow dynamic_call a readout
+
+	for i in spots.size():
+		pairs.append([spots[i], counts[i]])
+
+	pairs.sort_custom(func(a: Array, b: Array) -> bool: return a[1] > b[1])
+	return pairs.slice(0, limit)
+
+
+func describe() -> String:
+	return "GSSpawnWatch(%s, %d tracked, %d samples, last %d us)" % [
+		"on" if rules.enabled else "off", tracked(), samples, last_advance_usec]
+
+
+func describe_lines() -> PackedStringArray:
+	var lines := PackedStringArray([describe()])
+	lines.append("  ever stuck %d, max advance %d us, max visited %d" % [ever_stuck_count(), max_advance_usec, max_visited])
+
+	var kinds := kind_stats()
+
+	for kind in kinds:
+		var k: Dictionary = kinds[kind]
+		lines.append("  %s: goal %.1fs stuck %.1fs longest %.1fs" % [kind, k["goal_sec"], k["stuck_sec"], k["longest"]])
+
+	for pair in worst_spots(3):
+		lines.append("  spot %s x%d" % [(pair[0] as Vector3), pair[1]])
+
+	return lines
