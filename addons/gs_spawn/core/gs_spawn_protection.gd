@@ -168,6 +168,7 @@ func revoke(key: String, tick: int) -> void:
 ## Without it the dictionary only ever grows, the [signal ended] signal never fires for
 ## the ordinary case, and a HUD that hides its protection badge on that signal keeps it
 ## up forever. This family has shipped a recorder that grew without bound already.
+# hot-script: hook asked by gs-sim only where a game overrides it. Per-tick work here: WRITE IT IN RUST.
 func advance(tick: int) -> void:
 	if _clock:
 		_clock.protection(self, tick)
