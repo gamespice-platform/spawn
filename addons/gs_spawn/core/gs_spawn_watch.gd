@@ -78,6 +78,7 @@ func judge(at: PackedVector3Array, goals: PackedByteArray, kinds: Array[StringNa
 
 
 ## Movers reported and not forgotten, or told of in the last [method open].
+# hot-script: rules a readout for tests and reports. Per-tick work here: WRITE IT IN RUST.
 func tracked() -> int:
 	return _rows.tracked() if _rows != null else 0  # perf-lint: allow dynamic_call a readout
 
@@ -97,6 +98,7 @@ func kind_stats() -> Dictionary:
 	return out
 
 
+# hot-script: rules a readout for tests and reports. Per-tick work here: WRITE IT IN RUST.
 func ever_stuck_count() -> int:
 	return _rows.ever_stuck() if _rows != null else 0  # perf-lint: allow dynamic_call a readout
 

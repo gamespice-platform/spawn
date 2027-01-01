@@ -76,6 +76,7 @@ var occupants: int = 0
 var source: StringName = &"map"
 
 
+# hot-script: rules runs when its definition is built or on an event. Per-tick work here: WRITE IT IN RUST.
 static func point(
 	p_id: StringName,
 	p_position: Vector3,
@@ -90,6 +91,7 @@ static func point(
 	return s
 
 
+# hot-script: rules runs when its definition is built or on an event. Per-tick work here: WRITE IT IN RUST.
 static func area(
 	p_id: StringName,
 	p_position: Vector3,

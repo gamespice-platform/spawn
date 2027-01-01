@@ -22,6 +22,7 @@ var tick: int = 0
 var extra: Dictionary = {}
 
 
+# hot-script: rules runs when its definition is built or on an event. Per-tick work here: WRITE IT IN RUST.
 static func make(
 	p_key: String,
 	p_team: StringName = &"",

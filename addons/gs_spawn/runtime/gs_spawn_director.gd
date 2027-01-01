@@ -541,6 +541,7 @@ func _rng(request: GSSpawnRequest) -> RandomNumberGenerator:
 
 
 ## Walks the rules' strategies in order; the first that yields a site wins.
+# hot-script: hook the native spawn pick does this itself; the script is for a game that overrides it or for reports. Per-tick work here: WRITE IT IN RUST.
 func _pick_by_strategy(
 	pool: Array[GSSpawnSite],
 	context: Dictionary,
@@ -564,6 +565,7 @@ func reset_recent() -> void:
 	_recent.clear()
 
 
+# hot-script: hook the native spawn pick does this itself; the script is for a game that overrides it or for reports. Per-tick work here: WRITE IT IN RUST.
 func _pick(
 	pool: Array[GSSpawnSite],
 	context: Dictionary,
