@@ -84,8 +84,8 @@ func tracked() -> int:
 
 
 ## Seconds with a goal, seconds stuck and the longest stretch, per kind.
-func kind_stats() -> Dictionary:
-	var out := {}
+func kind_stats() -> Dictionary[Variant, Variant]:
+	var out: Dictionary[Variant, Variant] = {}
 
 	if _rows == null:
 		return out
@@ -104,8 +104,8 @@ func ever_stuck_count() -> int:
 
 
 ## The worst stuck spots, rounded to 4 m, as [cell, count] pairs, worst first.
-func worst_spots(limit: int = 5) -> Array:
-	var pairs: Array = []
+func worst_spots(limit: int = 5) -> Array[Array]:
+	var pairs: Array[Array] = []
 
 	if _rows == null:
 		return pairs
@@ -116,7 +116,7 @@ func worst_spots(limit: int = 5) -> Array:
 	for i in spots.size():
 		pairs.append([spots[i], counts[i]])
 
-	pairs.sort_custom(func(a: Array, b: Array) -> bool: return a[1] > b[1])
+	pairs.sort_custom(func(a: Array[Variant], b: Array[Variant]) -> bool: return a[1] > b[1])
 	return pairs.slice(0, limit)
 
 
@@ -132,7 +132,7 @@ func describe_lines() -> PackedStringArray:
 	var kinds := kind_stats()
 
 	for kind in kinds:
-		var k: Dictionary = kinds[kind]
+		var k: Dictionary[Variant, Variant] = kinds[kind]
 		lines.append("  %s: goal %.1fs stuck %.1fs longest %.1fs" % [kind, k["goal_sec"], k["stuck_sec"], k["longest"]])
 
 	for pair in worst_spots(3):

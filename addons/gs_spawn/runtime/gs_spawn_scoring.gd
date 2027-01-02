@@ -34,12 +34,12 @@ static func score(rules: GSSpawnRules, conditions: Array[GSSpawnCondition], site
 
 ## A stock condition's answer, also for a class that extends one and calls [code]super[/code].
 # hot-script: hook the native spawn pick does this itself; the script is for a game that overrides it or for reports. Per-tick work here: WRITE IT IN RUST.
-static func allows(condition: GSSpawnCondition, site: GSSpawnSite, context: Dictionary) -> bool:
+static func allows(condition: GSSpawnCondition, site: GSSpawnSite, context: Dictionary[Variant, Variant]) -> bool:
 	return _native.allows(condition, site, context) if _native != null else true  # perf-lint: allow dynamic_call one native call
 
 
 # hot-script: hook the native spawn pick does this itself; the script is for a game that overrides it or for reports. Per-tick work here: WRITE IT IN RUST.
-static func bonus(condition: GSSpawnCondition, site: GSSpawnSite, context: Dictionary) -> float:
+static func bonus(condition: GSSpawnCondition, site: GSSpawnSite, context: Dictionary[Variant, Variant]) -> float:
 	return _native.bonus(condition, site, context) if _native != null else 0.0  # perf-lint: allow dynamic_call one native call
 
 
